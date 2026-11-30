@@ -531,7 +531,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
             animate={isReducedMotion ? {} : { scale: 1 }}
             transition={isReducedMotion ? { duration: 0.1 } : { type: "spring", stiffness: 380, damping: 22 }}
             className="notification-bell__badge" 
-            aria-label={`${unread} unread`}
+            aria-label={translateLabel(`${unread} unread`)}
           >
             {unread > 99 ? "99+" : unread}
           </motion.span>
@@ -555,7 +555,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
             <header className="notification-bell__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <h2>{translateLabel("Notifications")}</h2>
-                <p>{unread > 0 ? `${unread} unread` : "You're all caught up"}</p>
+                <p>{unread > 0 ? translateLabel(`${unread} unread`) : translateLabel("You're all caught up")}</p>
               </div>
               <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                 <button
@@ -642,7 +642,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
                           <span>{formatSentAt(item.sent_at)}</span>
                         </div>
                         <p style={{ margin: "8px 0", color: "#333", fontWeight: "500" }}>
-                          {item.message_body}
+                          {translateLabel(item.message_body)}
                         </p>
                         <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
                           <button
@@ -696,7 +696,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
                           <span>{formatSentAt(item.sent_at)}</span>
                         </div>
                         <p style={{ margin: "6px 0 8px", color: "#713f12", fontSize: "0.875rem", fontWeight: 500 }}>
-                          {item.message_body}
+                          {translateLabel(item.message_body)}
                         </p>
                         <button
                           type="button"
@@ -744,7 +744,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
                           <span>{formatSentAt(item.sent_at)}</span>
                         </div>
                         <p style={{ margin: "6px 0 8px", color: "#166534", fontSize: "0.875rem", fontWeight: 500 }}>
-                          {item.message_body}
+                          {translateLabel(item.message_body)}
                         </p>
                         {timeStr && (
                           <p style={{ margin: "0 0 8px", color: "#15803d", fontSize: "0.75rem", fontFamily: "monospace" }}>
@@ -804,7 +804,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
                           <span>{formatSentAt(item.sent_at)}</span>
                         </div>
                         <p style={{ margin: "6px 0 8px", color: "#4a5568", fontSize: "0.875rem" }}>
-                          {item.message_body}
+                          {translateLabel(item.message_body)}
                         </p>
                         {details.length > 0 && (
                           <ul style={{ margin: "0 0 10px 0", paddingLeft: "16px", fontSize: "0.8rem", color: "#718096" }}>
@@ -887,7 +887,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
                           <strong>{translateLabel(item.title)}</strong>
                           <span>{formatSentAt(item.sent_at)}</span>
                         </div>
-                        <p>{item.message_body}</p>
+                        <p>{translateLabel(item.message_body)}</p>
                         {expanded && details.length > 0 ? (
                           <ul className="notification-bell__details">
                             {details.map((line) => (
