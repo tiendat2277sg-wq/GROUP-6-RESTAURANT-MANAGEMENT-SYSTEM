@@ -37,15 +37,17 @@ export class OrderRepository {
 
     // Amounts are initially 0, will be updated later
     const result = await req.query(`
+      DECLARE @orderOut TABLE (order_id int);
       INSERT INTO dbo.Orders (
         reservation_id, table_id, customer_id, created_by_staff_id, qr_session_id,
         order_type, order_status, parent_order_id, subtotal, discount_amount, service_charge, total_amount
       )
-      OUTPUT INSERTED.order_id
+      OUTPUT INSERTED.order_id INTO @orderOut
       VALUES (
         @reservationId, @tableId, @customerId, @staffId, @qrSessionId,
         @orderType, @orderStatus, @parentOrderId, 0, 0, 0, 0
       );
+      SELECT order_id FROM @orderOut;
     `);
 
     return result.recordset[0].order_id;

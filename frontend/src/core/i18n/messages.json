@@ -4130,6 +4130,14 @@
     "Device deleted.": "Đã xóa thiết bị.",
     "Device not found.": "Không tìm thấy thiết bị.",
     "This device has activity history and cannot be deleted. Deactivate it instead.": "Thiết bị này đã có lịch sử hoạt động nên không thể xóa. Hãy vô hiệu hóa thay thế.",
-    "Could not delete KDS device.": "Không thể xóa thiết bị KDS."
+    "Could not delete KDS device.": "Không thể xóa thiết bị KDS.",
+    "Added to cart": "Đã thêm vào giỏ",
+    "Scan the table QR code to change your order.": "Vui lòng quét lại mã QR của bàn để thay đổi món.",
+    "Scan the table QR code to order.": "Vui lòng quét mã QR của bàn để gọi món.",
+    "This table session does not allow that action. Please scan the table QR code again.": "Phiên bàn này không cho phép thao tác đó. Vui lòng quét lại mã QR của bàn.",
+    "Could not verify the table session.": "Không thể xác minh phiên bàn.",
+    "You can review an order after it has been paid.": "Bạn chỉ có thể đánh giá sau khi đơn đã được thanh toán.",
+    "Could not complete the menu request.": "Không thể hoàn tất yêu cầu thực đơn.",
+    "Request failed. Please try again.": "Yêu cầu thất bại. Vui lòng thử lại."
   }
 }

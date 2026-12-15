@@ -674,9 +674,11 @@ export const assignTable = async (req, res) => {
         request.input('depositAmount', sql.Decimal(10, 2), depositAmount || 0);
 
         const createOrderRes = await request.query(`
+          DECLARE @orderOut TABLE (order_id int);
           INSERT INTO dbo.Orders (reservation_id, table_id, created_by_staff_id, order_type, order_status, amount_paid)
-          OUTPUT INSERTED.order_id
-          VALUES (@id, @tableId, @staffId, N'Preorder', N'Open', @depositAmount)
+          OUTPUT INSERTED.order_id INTO @orderOut
+          VALUES (@id, @tableId, @staffId, N'Preorder', N'Open', @depositAmount);
+          SELECT order_id FROM @orderOut;
         `);
         newOrderId = createOrderRes.recordset[0].order_id;
         

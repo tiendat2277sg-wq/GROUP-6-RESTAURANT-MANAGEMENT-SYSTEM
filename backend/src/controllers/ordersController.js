@@ -177,18 +177,20 @@ async function checkoutQrDineInOrder(req, res) {
             .input('serviceCharge', sql.Decimal(12, 2), billTotals.service_charge)
             .input('totalAmount', sql.Decimal(12, 2), billTotals.total_amount)
             .query(`
+                DECLARE @orderOut TABLE (order_id int);
                 IF @existingOrderId IS NULL
                 INSERT INTO dbo.Orders
                     (table_id, customer_id, qr_session_id, reservation_id, order_type, order_status, subtotal, service_charge, total_amount, created_at, updated_at)
-                OUTPUT INSERTED.order_id
+                OUTPUT INSERTED.order_id INTO @orderOut
                 VALUES
                     (@tableId, @customerId, @sessionId, @reservationId, N'QR Self', N'Sent To Kitchen', @subtotal, @serviceCharge, @totalAmount, SYSDATETIME(), SYSDATETIME())
                 ELSE
                 UPDATE dbo.Orders
                 SET subtotal=@subtotal,service_charge=@serviceCharge,total_amount=@totalAmount,
                     order_status=N'Sent To Kitchen',updated_at=SYSDATETIME()
-                OUTPUT INSERTED.order_id
-                WHERE order_id=@existingOrderId
+                OUTPUT INSERTED.order_id INTO @orderOut
+                WHERE order_id=@existingOrderId;
+                SELECT order_id FROM @orderOut;
             `);
 
         const orderId = orderResult.recordset[0]?.order_id;
@@ -217,11 +219,13 @@ async function checkoutQrDineInOrder(req, res) {
             const ticketResult = await transaction.request()
                 .input('orderItemId', sql.Int, orderItemId)
                 .query(`
+                    DECLARE @ticketOut TABLE (kitchen_ticket_id int);
                     INSERT INTO dbo.KitchenTickets
                         (order_item_id, kitchen_status, priority_level, sent_at)
-                    OUTPUT INSERTED.kitchen_ticket_id
+                    OUTPUT INSERTED.kitchen_ticket_id INTO @ticketOut
                     VALUES
-                        (@orderItemId, N'Pending', 3, SYSDATETIME())
+                        (@orderItemId, N'Pending', 3, SYSDATETIME());
+                    SELECT kitchen_ticket_id FROM @ticketOut;
                 `);
 
             createdItems.push({
@@ -475,9 +479,11 @@ export const checkoutOrder = async (req, res) => {
             .input('serviceCharge', sql.Decimal(18, 2), billTotals.service_charge)
             .input('totalAmount', sql.Decimal(18, 2), totalAmount)
             .query(`
+                DECLARE @orderOut TABLE (order_id int);
                 INSERT INTO dbo.Orders (table_id, customer_id, subtotal, service_charge, total_amount, order_status, order_type, created_at, updated_at)
-                OUTPUT INSERTED.order_id
-                VALUES (@tableId, @customerId, @subtotal, @serviceCharge, @totalAmount, N'Sent To Kitchen', N'Dine-In', SYSDATETIME(), SYSDATETIME())
+                OUTPUT INSERTED.order_id INTO @orderOut
+                VALUES (@tableId, @customerId, @subtotal, @serviceCharge, @totalAmount, N'Sent To Kitchen', N'Dine-In', SYSDATETIME(), SYSDATETIME());
+                SELECT order_id FROM @orderOut;
             `);
 
         const orderId = orderResult.recordset[0].order_id;
@@ -512,9 +518,11 @@ export const checkoutOrder = async (req, res) => {
                 const ticketResult = await transaction.request()
                     .input('orderItemId', sql.Int, orderItemId)
                     .query(`
+                        DECLARE @ticketOut TABLE (kitchen_ticket_id int);
                         INSERT INTO dbo.KitchenTickets (order_item_id, kitchen_status, priority_level, sent_at)
-                        OUTPUT INSERTED.kitchen_ticket_id
-                        VALUES (@orderItemId, N'Pending', 3, SYSDATETIME())
+                        OUTPUT INSERTED.kitchen_ticket_id INTO @ticketOut
+                        VALUES (@orderItemId, N'Pending', 3, SYSDATETIME());
+                        SELECT kitchen_ticket_id FROM @ticketOut;
                     `);
                 kitchenTicketId = ticketResult.recordset[0].kitchen_ticket_id;
             } else {

@@ -542,9 +542,11 @@ export async function submitQrOrderPublic(req, res) {
     } else {
       // 3. Create a new Order
       const insertOrder = await conn.query(
-        `INSERT INTO dbo.Orders (reservation_id, table_id, customer_id, qr_session_id, order_type, order_status, created_at, subtotal, total_amount)
-         OUTPUT INSERTED.order_id
-         VALUES (?, ?, ?, ?, N'QR Self', N'Open', SYSDATETIME(), 0, 0)`,
+        `DECLARE @orderOut TABLE (order_id int);
+         INSERT INTO dbo.Orders (reservation_id, table_id, customer_id, qr_session_id, order_type, order_status, created_at, subtotal, total_amount)
+         OUTPUT INSERTED.order_id INTO @orderOut
+         VALUES (?, ?, ?, ?, N'QR Self', N'Open', SYSDATETIME(), 0, 0);
+         SELECT order_id FROM @orderOut;`,
         [reservationId, tableId, customerId, sessionId]
       );
       orderId = insertOrder[0][0].order_id;

@@ -155,12 +155,12 @@ function MenuCartDrawer() {
       const data = await res.json();
       if (data.success) {
         fetchHistory(); // Refresh history
-        toast.success('Item has been cancelled successfully');
+        toast.success(translateLabel('Item has been cancelled successfully'));
       } else {
-        appToastError(data.message || 'Failed to cancel item');
+        appToastError(translateLabel(data.message || 'Failed to cancel item'));
       }
     } catch (err) {
-      appToastError('Network error while cancelling item');
+      appToastError(translateLabel('Network error while cancelling item'));
     }
   };
 
@@ -178,10 +178,10 @@ function MenuCartDrawer() {
       if (data.success) {
         fetchHistory();
       } else {
-        appToastError(data.message || 'Failed to update quantity');
+        appToastError(translateLabel(data.message || 'Failed to update quantity'));
       }
     } catch (err) {
-      appToastError('Network error while updating quantity');
+      appToastError(translateLabel('Network error while updating quantity'));
     }
   };
 
@@ -219,11 +219,11 @@ function MenuCartDrawer() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || 'Failed to send order');
-        toast.success("Order sent to kitchen!");
+        toast.success(translateLabel("Order sent to kitchen!"));
         clearCart();
         setActiveTab('history'); // Switch to history tab after ordering!
       } else {
-        toast.error("Not supported in Dine-In mode");
+        toast.error(translateLabel("Not supported in Dine-In mode"));
       }
     } catch (error) {
       appToastError(translateLabel(error.message));
@@ -388,7 +388,7 @@ function MenuCartDrawer() {
                               <button 
                                 onClick={() => {
                                   addItem({ id: item.dish_id, name: item.dish_name, price: item.unit_price, image: item.image_url });
-                                  toast.success(`Added ${item.dish_name} to cart`);
+                                  toast.success(`${translateLabel('Added to cart')}: ${item.dish_name}`);
                                 }} 
                                 className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 hover:bg-emerald-100 flex items-center justify-center font-bold text-lg" title={translateLabel("Order More")}>
                                 +
@@ -476,7 +476,7 @@ function MenuCartDrawer() {
           {activeTab === 'cart' ? (
             <>
               <div className="flex justify-between items-center mb-4">
-                <span className="text-gray-500 text-sm">{totalQuantity} {translateLabel("item")}{totalQuantity === 1 ? '' : 's'}</span>
+                <span className="text-gray-500 text-sm">{totalQuantity} {translateLabel(totalQuantity === 1 ? "item" : "dishes")}</span>
                 <span className="font-bold text-gray-900 text-lg">{formatVND(subtotal)}</span>
               </div>
               {isDineInQr ? (

@@ -341,7 +341,7 @@ function PreorderModal({ open, initialItems = [], onClose, onApply }) {
 
         <footer className="rzv-modal__foot">
           <div className="rzv-preorder__total">
-            <span>{count} {translateLabel("item")}{count === 1 ? "" : "s"}</span>
+            <span>{count} {translateLabel(count === 1 ? "item" : "dishes")}</span>
             <strong>{formatVND(total)}</strong>
           </div>
           <div className="rzv-modal__foot-actions">
