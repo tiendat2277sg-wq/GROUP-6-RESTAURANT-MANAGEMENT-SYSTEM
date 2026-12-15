@@ -130,6 +130,9 @@ export const getAllReservations = async (req, res) => {
       queryParams.push(endDate);
     }
 
+    const condsBeforeSearch = whereConditions.length;
+    const paramsBeforeSearch = queryParams.length;
+
     // Filter by search (accent-insensitive: "nguyen" finds "Nguyễn", "do duy" finds "Đỗ Duy")
     if (search) {
       const fold = (col) =>
@@ -170,8 +173,9 @@ export const getAllReservations = async (req, res) => {
 
     // Per-status totals for the whole filtered range (date + search, ignoring the status filter),
     // so summary cards do not depend on which page of results is being shown.
-    const baseWhere = [...whereConditions.slice(0, condsBeforeStatus), ...whereConditions.slice(condsBeforeStatus + statusCondCount)].join(" AND ");
-    const baseParams = [...queryParams.slice(0, paramsBeforeStatus), ...queryParams.slice(paramsBeforeStatus + statusParamCount)];
+    // (date range only: ignores both the status filter and the search box)
+    const baseWhere = [...whereConditions.slice(0, condsBeforeStatus), ...whereConditions.slice(condsBeforeStatus + statusCondCount, condsBeforeSearch)].join(" AND ");
+    const baseParams = [...queryParams.slice(0, paramsBeforeStatus), ...queryParams.slice(paramsBeforeStatus + statusParamCount, paramsBeforeSearch)];
     const [statusRows] = await pool.query(
       `SELECT r.reservation_status AS status, COUNT(DISTINCT r.reservation_id) AS n
        FROM dbo.Reservations r

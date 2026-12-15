@@ -97,7 +97,7 @@ export const listEmployees = async (req, res) => {
         ua.role_id,
         ua.is_active   AS account_is_active,
         CASE 
-          WHEN (ua.is_active = 1 OR sp.employment_status = 'Active') AND (ua.user_id = @callerUserId OR sp.user_id = @callerUserId OR (ua.last_login_at IS NOT NULL AND ua.last_login_at >= DATEADD(minute, -120, SYSDATETIME()))) THEN 1 
+          WHEN ua.is_active = 1 AND ua.last_login_at IS NOT NULL AND ua.last_login_at >= DATEADD(minute, -120, SYSDATETIME()) THEN 1 
           ELSE 0 
         END AS is_online,
         jt.title_name  AS job_title,

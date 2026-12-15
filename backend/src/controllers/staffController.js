@@ -989,6 +989,30 @@ export async function resetTable(req, res) {
       [tableId]
     );
 
+    // Items of an abandoned unpaid order that the kitchen has not started yet are cancelled,
+    // so the kitchen does not cook for a table that has been released.
+    if (activeQrSessions.length) {
+      const sessionIds = activeQrSessions.map((r) => Number(r.qr_session_id)).filter(Number.isFinite);
+      if (sessionIds.length) {
+        const idList = sessionIds.join(",");
+        await connection.query(
+          `UPDATE kt SET kitchen_status = N'Cancelled', cancelled_at = SYSDATETIME()
+             FROM dbo.KitchenTickets kt
+             JOIN dbo.OrderItems oi ON oi.order_item_id = kt.order_item_id
+             JOIN dbo.Orders o ON o.order_id = oi.order_id
+            WHERE o.qr_session_id IN (${idList})
+              AND o.order_status NOT IN (N'Paid', N'Cancelled')
+              AND kt.kitchen_status IN (N'Pending', N'Sent To Kitchen');
+           UPDATE oi SET item_status = N'Cancelled', updated_at = SYSDATETIME()
+             FROM dbo.OrderItems oi
+             JOIN dbo.Orders o ON o.order_id = oi.order_id
+            WHERE o.qr_session_id IN (${idList})
+              AND o.order_status NOT IN (N'Paid', N'Cancelled')
+              AND oi.item_status IN (N'Pending', N'Sent To Kitchen');`
+        );
+      }
+    }
+
     await connection.query(
       `UPDATE dbo.QROrderSessions
        SET session_status = N'Closed',
@@ -1042,6 +1066,15 @@ export async function resetTable(req, res) {
     }
 
     await connection.commit();
+
+    await logVoidAudit(
+      req.userId,
+      "RestaurantTables",
+      tableId,
+      "TABLE_RELEASED",
+      req.body?.force === true ? "Released with an unpaid order (staff confirmed)" : "Released by staff",
+      { table_number: table.table_number, previous_status: table.table_status }
+    );
 
     const io = getIO();
     if (io) {

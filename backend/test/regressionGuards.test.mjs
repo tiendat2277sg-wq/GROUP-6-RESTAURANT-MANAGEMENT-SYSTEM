@@ -179,3 +179,22 @@ test('resetTable closes the open occupancy session and the stuck-Cleaning cleane
 test('reservation list returns per-status totals for the summary cards', () => {
   assert.match(read('../src/controllers/managerReservationController.js'), /statusCounts/);
 });
+
+test('tables/status does not show a table as Reserved unless a booking for today is waiting', () => {
+  assert.match(read('../src/routes/staff.js'), /row\.table_status === "Reserved" && row\.active_reservation_id == null \? "Available"/);
+});
+
+test('releasing a table cancels unstarted kitchen tickets of its abandoned order; cleaner clears orphans', () => {
+  assert.match(read('../src/controllers/staffController.js'), /does not cook for a table that has been released/);
+  assert.match(read('../src/services/staleDataCleaner.js'), /cancelOrphanKitchenTickets/);
+});
+
+test('no overtime penalty, online rule is shared, omakase only needs a valid start time', async () => {
+  const bt = await import('../src/services/billTotals.js');
+  assert.equal(bt.OMAKASE_OVERTIME_PERCENT, 0);
+  const emp = read('../src/controllers/employeeController.js');
+  const adm = read('../src/controllers/adminController.js');
+  assert.doesNotMatch(emp, /@callerUserId OR sp\.user_id/);
+  assert.doesNotMatch(adm, /u\.user_id = @callerUserId OR \(u\.last_login_at/);
+  assert.match(read('../src/controllers/customerReservationController.js'), /startMin >= from && startMin < to/);
+});

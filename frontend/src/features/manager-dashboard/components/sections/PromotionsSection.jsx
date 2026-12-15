@@ -330,7 +330,7 @@ export default function PromotionsSection({ promotions, setPromotions, toast }) 
               {translateLabel("All Promotions")}
             </h3>
             <p className="sfx-muted sfx-card__subtitle--dashboard">
-              {filtered.length} {translateLabel("promotion")}{filtered.length !== 1 ? 's' : ''}
+              {filtered.length} {translateLabel(filtered.length !== 1 ? "promotions" : "promotion")}
             </p>
           </div>
           <SearchField value={search} onChange={setSearch} placeholder={translateLabel("Search promotions…")} />

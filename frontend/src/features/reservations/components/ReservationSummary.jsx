@@ -231,7 +231,7 @@ function ReservationSummary({
               )}
               {omakaseSeating && (
                 <p style={{ margin: "6px 0 10px", fontSize: "0.85rem", color: "#e8c98a" }}>
-                  {translateLabel("Omakase seating is limited to 2 hours 30 minutes. Staying longer incurs a 20% overtime penalty on the whole bill.")}
+                  {translateLabel("Omakase seating takes about 2 hours 30 minutes (estimate, not a time limit).")}
                 </p>
               )}
               <div className="rzv-summary__row">

@@ -68,15 +68,18 @@ const Modal = ({ title, children, onClose, footer }) => (
   </div>
 );
 
-const Badge = ({ active }) => (
+const Badge = ({ active }) => {
+  const { translateLabel } = useLanguage();
+  return (
   <span style={{
     padding: "3px 10px", borderRadius: "20px", fontSize: "11px", fontWeight: "600",
     background: active ? "rgba(76,175,125,.2)" : "rgba(224,82,82,.15)",
     color: active ? "#4caf7d" : "#e05252",
   }}>
-    {active ? "Active" : "Inactive"}
+    {translateLabel(active ? "Active" : "Inactive")}
   </span>
-);
+  );
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 export default function KdsDeviceManager({ toast }) {
@@ -234,7 +237,7 @@ export default function KdsDeviceManager({ toast }) {
                   <div style={{ fontSize: "12px", color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: "3px" }}>
                     <span>{translateLabel("Device ID: #")}{device.device_id}</span>
                     <span>{translateLabel("Station filter:")} {device.station_category_ids
-                      ? `Categories ${device.station_category_ids}` : "All categories (catch-all)"}</span>
+                      ? `Categories ${device.station_category_ids}` : translateLabel("All categories (catch-all)")}</span>
                     <span>{translateLabel("Created:")} {fmtDate(device.created_at)} by {device.created_by_name ?? "—"}</span>
                     <span>{translateLabel("Last active:")} {fmtDate(device.last_active_at)}</span>
                     {device.pin_locked_until && new Date(device.pin_locked_until) > new Date() && (

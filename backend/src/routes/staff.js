@@ -722,13 +722,18 @@ router.get("/tables/status", async (_req, res) => {
        ORDER BY a.area_name, t.table_number;`
     );
 
-    const tables = rows.map((row) => ({
+    const tables = rows.map((row) => {
+      // A table flagged Reserved only counts as reserved while a booking for TODAY is waiting for check-in;
+      // a booking days away must not make the table look taken now (Staff and Manager views agree).
+      const effectiveStatus =
+        row.table_status === "Reserved" && row.active_reservation_id == null ? "Available" : row.table_status;
+      return {
       table_id: row.table_id,
       table_number: row.table_number,
       area_name: row.area_name,
       capacity: row.capacity,
-      status: slugStatus(row.table_status),
-      table_status: row.table_status,
+      status: slugStatus(effectiveStatus),
+      table_status: effectiveStatus,
       qr_code: row.static_qr_code || null,
       merged_into_table_id: row.merged_into_table_id || null,
       is_counter: Boolean(row.is_counter),
@@ -745,7 +750,8 @@ router.get("/tables/status", async (_req, res) => {
       active_order_item_count: Number(row.active_order_item_count ?? 0),
       course_stage: row.course_stage ?? null,
       course_stage_detail: row.course_stage_detail ?? null,
-    }));
+      };
+    });
 
     return jsonOk(res, tables);
   } catch (error) {

@@ -110,8 +110,12 @@ export default function CustomerNotificationBell({ variant = "navbar" }) {
       .catch(() => {});
   }, [checkScrollUnread]);
 
+  // Initial load: once per mount (not every time the socket object changes)
   useEffect(() => {
     loadNotifications(true);
+  }, [loadNotifications]);
+
+  useEffect(() => {
     const handleProcessed = (payload) => {
       loadNotifications(false);
       if (payload?.message) toast.info(payload.message, { autoClose: 5000 });
