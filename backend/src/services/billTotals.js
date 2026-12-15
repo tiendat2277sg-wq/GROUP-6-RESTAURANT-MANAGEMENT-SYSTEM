@@ -43,8 +43,8 @@ export function computeBillTotals(subtotal, cleaningPercent, discountAmount = 0,
   };
 }
 
-// Omakase overtime penalty: 20% of the whole bill once the guest stays past the end of the seating.
-export const OMAKASE_OVERTIME_PERCENT = 20;
+// Dining time is not limited, so there is no overtime penalty (kept at 0 so every bill stays unchanged).
+export const OMAKASE_OVERTIME_PERCENT = 0;
 export const OMAKASE_OVERTIME_GRACE_MIN = 0;
 
 /** Totals for a table bill: area cleaning fee + 8% VAT, plus the Omakase overtime penalty when it applies. */
@@ -70,7 +70,7 @@ export async function computeTotalsWithOvertime(executor, reservationId, subtota
   const cleaningPercent = getCleaningFeePercent(info?.area_name);
   const vatPercent = await getVatPercent(executor);
   const base = computeBillTotals(subtotal, cleaningPercent, discountAmount, 0, vatPercent);
-  const isOmakase = info && /omakase/i.test(String(info.area_name || ""));
+  const isOmakase = OMAKASE_OVERTIME_PERCENT > 0 && info && /omakase/i.test(String(info.area_name || ""));
   const overMinutes = Number(info?.over_minutes) || 0;
   if (!isOmakase || overMinutes <= OMAKASE_OVERTIME_GRACE_MIN) {
     return { ...base, overtime_minutes: 0, overtime_percent: OMAKASE_OVERTIME_PERCENT };

@@ -89,7 +89,7 @@ export const getAccounts = async (req, res) => {
                 u.is_active,
                 u.last_login_at,
                 CASE 
-                    WHEN u.is_active = 1 AND (u.user_id = @callerUserId OR (u.last_login_at IS NOT NULL AND u.last_login_at >= DATEADD(minute, -120, SYSDATETIME()))) THEN 1 
+                    WHEN u.is_active = 1 AND u.last_login_at IS NOT NULL AND u.last_login_at >= DATEADD(minute, -120, SYSDATETIME()) THEN 1 
                     ELSE 0 
                 END AS is_online,
                 s.job_title,

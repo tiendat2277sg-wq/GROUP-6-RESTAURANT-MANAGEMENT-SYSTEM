@@ -333,7 +333,7 @@ export default function FloorPlanSetup() {
                               title={translateLabel(isInactive ? "Activate Table" : "Set to Draft")}
                             >
                               <Power size={12} />
-                              {translateLabel(isInactive ? 'Activate' : 'Draft')}
+                              {translateLabel(isInactive ? 'Activate' : 'Set to Draft')}
                             </button>
 
                             <button

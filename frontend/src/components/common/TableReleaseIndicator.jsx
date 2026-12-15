@@ -78,7 +78,9 @@ export default function TableReleaseIndicator({ table, now = new Date() }) {
   }
 
   const minutesRemaining = getMinutesBetween(releaseAt, now);
-  const isOverdue = minutesRemaining != null && minutesRemaining < 0;
+  // Dining time is not limited: the release time is only an estimate, so passing it is not "overtime".
+  const isOverdue = false;
+  const passedEstimate = minutesRemaining != null && minutesRemaining < 0;
   const elapsedRatio =
     occupiedSince && releaseAt && releaseAt > occupiedSince
       ? (now.getTime() - occupiedSince.getTime()) / (releaseAt.getTime() - occupiedSince.getTime())
@@ -86,8 +88,8 @@ export default function TableReleaseIndicator({ table, now = new Date() }) {
   const isApproaching = !isOverdue && elapsedRatio >= 0.8;
   const tone = isOverdue ? "overdue" : isApproaching ? "risk" : "ok";
   const releaseTime = formatTime(releaseAt);
-  const relative = isOverdue
-    ? `${formatDuration(Math.abs(minutesRemaining))} ${translateLabel("overdue")}`
+  const relative = passedEstimate
+    ? `${translateLabel("dining")} ${formatDuration(Math.max(0, Math.round((now.getTime() - (occupiedSince ?? releaseAt).getTime()) / 60000)))}`
     : `${formatDuration(minutesRemaining)} ${translateLabel("left")}`;
   const title = [
     sourceLabel,

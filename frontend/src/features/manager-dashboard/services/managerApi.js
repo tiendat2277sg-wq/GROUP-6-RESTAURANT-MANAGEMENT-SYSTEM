@@ -78,6 +78,7 @@ export async function fetchAllReservations(userId, params = {}) {
       data: sortReservationsChronologically(res.reservations ?? []),
       totalCount: res.totalCount,
       totalPages: res.totalPages,
+      statusCounts: res.statusCounts,
       currentPage: res.currentPage
     };
   }

@@ -29,6 +29,30 @@ export async function closeAbandonedOrders() {
   return rows.length;
 }
 
+// Kitchen tickets whose table session was closed with the order still unpaid: nobody is left to eat them.
+const ORPHAN_TICKET_MINUTES = 30;
+export async function cancelOrphanKitchenTickets() {
+  const [rows] = await pool.query(
+    `DECLARE @c TABLE (order_item_id int);
+      UPDATE kt
+         SET kitchen_status = N'Cancelled', cancelled_at = SYSDATETIME()
+         OUTPUT inserted.order_item_id INTO @c
+         FROM dbo.KitchenTickets kt
+         JOIN dbo.OrderItems oi ON oi.order_item_id = kt.order_item_id
+         JOIN dbo.Orders o ON o.order_id = oi.order_id
+         JOIN dbo.QROrderSessions q ON q.qr_session_id = o.qr_session_id
+        WHERE kt.kitchen_status IN (N'Pending', N'Sent To Kitchen')
+          AND q.session_status = N'Closed'
+          AND q.closed_at < DATEADD(minute, -${ORPHAN_TICKET_MINUTES}, SYSDATETIME())
+          AND o.order_status NOT IN (N'Paid', N'Cancelled');
+      UPDATE oi SET item_status = N'Cancelled', updated_at = SYSDATETIME()
+        FROM dbo.OrderItems oi JOIN @c c ON c.order_item_id = oi.order_item_id
+       WHERE oi.item_status IN (N'Pending', N'Sent To Kitchen');
+      SELECT order_item_id FROM @c;`
+  );
+  return rows.length;
+}
+
 export async function releaseStuckCleaningTables() {
   const [rows] = await pool.query(
     `SELECT t.table_id
@@ -167,6 +191,7 @@ export async function runStaleDataCleanup({includeLocalDefaults = false} = {}) {
   for (const [name, fn] of [
     ["abandonedOrders", closeAbandonedOrders],
     ["stuckCleaningTables", releaseStuckCleaningTables],
+    ["orphanKitchenTickets", cancelOrphanKitchenTickets],
     ...(includeLocalDefaults ? [["contactSettings", ensureContactSettings]] : []),
     ["staleReservations", closeStaleReservations],
   ]) {

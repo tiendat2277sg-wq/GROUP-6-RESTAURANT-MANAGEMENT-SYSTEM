@@ -272,18 +272,18 @@ export const createPreSaveReservation = async (req, res) => {
       computed_end_at = start;
     }
 
-    // Omakase counters: fixed 2.5-hour seating, whatever end time the client sent.
+    // Omakase counters: estimated 2.5-hour seating (an estimate, not a limit); only the START time must be in service hours.
     if (selectedTables.length && selectedTables.every((t) => /omakase/i.test(String(t.area_name || "")))) {
       const startLocal = new Date(reservation_start_at);
       const endLocal = new Date(startLocal.getTime() + 150 * 60 * 1000);
       computed_end_at = endLocal.toISOString();
       const startMin = startLocal.getHours() * 60 + startLocal.getMinutes();
-      const inWindow = [[600, 900], [1020, 1320]].some(([from, to]) => startMin >= from && startMin + 150 <= to);
+      const inWindow = [[600, 900], [1020, 1320]].some(([from, to]) => startMin >= from && startMin < to);
       if (!inWindow) {
         return res.status(400).json({
           success: false,
           code: 'OMAKASE_SEATING_OUT_OF_HOURS',
-          message: "Omakase seating lasts 2 hours 30 minutes and must finish by 15:00 or 22:00. Please choose an earlier start time.",
+          message: "Omakase seating must start between 10:00-15:00 or 17:00-22:00.",
         });
       }
     }

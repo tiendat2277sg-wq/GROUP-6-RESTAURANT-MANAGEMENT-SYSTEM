@@ -158,25 +158,15 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
         setTotalPages(res.totalPages || 1);
       }
 
-      // KPI cards must reflect ALL reservations in the date range, not just the 10 rows on this page.
-      try {
-        const kpiParams = { page: 1, limit: 2000, search: "", status: "all" };
-        if (params.startDate) { kpiParams.startDate = params.startDate; kpiParams.endDate = params.endDate; }
-        const all = await fetchAllReservations(user?.userId || user?.user_id, kpiParams);
-        if (all?.source === "api" && Array.isArray(all.data)) {
-          const pending = all.data.filter((x) => x.reservation_status === "Pending Request").length;
-          const completed = all.data.filter((x) => x.reservation_status === "Completed").length;
-          const lost = all.data.filter((x) => x.reservation_status === "Cancelled" || x.reservation_status === "No Show").length;
-          // Every KPI card counts the same set (whole date range, ignoring search/status), so the cards always add up.
-          setKpiCounts({
-            total: all.data.length,
-            pending,
-            completed,
-            lost,
-            active: Math.max(0, all.data.length - pending - completed - lost),
-          });
-        }
-      } catch (_) { /* keep previous KPI counts */ }
+      // KPI cards reflect ALL reservations in the date range (server-side totals, one light query).
+      const sc = res?.statusCounts;
+      if (sc) {
+        const total = Object.values(sc).reduce((sum, n) => sum + Number(n || 0), 0);
+        const pending = Number(sc["Pending Request"] || 0);
+        const completed = Number(sc["Completed"] || 0);
+        const lost = Number(sc["Cancelled"] || 0) + Number(sc["No Show"] || 0);
+        setKpiCounts({ total, pending, completed, lost, active: Math.max(0, total - pending - completed - lost) });
+      }
     } catch (error) {
       console.error("Failed to fetch paginated reservations:", error);
     }
