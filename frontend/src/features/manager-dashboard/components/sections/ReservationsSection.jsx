@@ -129,7 +129,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
     else if (urlFilter === "arriving" || urlFilter === "check-in") newStatus = "In Progress";
     else if (urlFilter === "completed") newStatus = "Completed";
 
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+     
     setStatusFilter(newStatus);
     setCurrentPage(1);
   }, [urlFilter]);
@@ -372,7 +372,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
         table_id: editForm.table_id || null
       };
 
-      const result = await updateReservation(editId, payload, user?.userId || user?.user_id);
+      const _result = await updateReservation(editId, payload, user?.userId || user?.user_id);
       toast("Reservation updated successfully.", "success");
 
       // removed onRefresh call
@@ -621,13 +621,13 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
                 // Use display_status (computed by backend CASE expression) over raw reservation_status
                 const displayStatusRaw = r.display_status || r.reservation_status || RESERVATION_STATUS.PENDING_PAYMENT;
                 const currentStatus = (r.status || r.reservation_status || "").trim().toLowerCase();
-                const meta = RESERVATION_STATUS_META[r.reservation_status || r.status || RESERVATION_STATUS.PENDING_REQUEST] || { label: currentStatus, tone: "default" };
+                const _meta = RESERVATION_STATUS_META[r.reservation_status || r.status || RESERVATION_STATUS.PENDING_REQUEST] || { label: currentStatus, tone: "default" };
                 const isPending = currentStatus === "pending payment" || currentStatus === "pending request" || currentStatus === "pending";
                 const isConfirmed = currentStatus === "await check-in" || currentStatus === "confirmed" || currentStatus === "reserved" || currentStatus === "paid";
-                const isRequest = currentStatus === "request";
+                const _isRequest = currentStatus === "request";
 
                 const appTime = r.confirmed_at || r.updated_at;
-                const approvalTime = (appTime && !isNaN(new Date(appTime).getTime()))
+                const _approvalTime = (appTime && !isNaN(new Date(appTime).getTime()))
                   ? format(new Date(appTime), "dd/MM/yyyy HH:mm")
                   : <EmptyVal val="" />;
 
@@ -884,7 +884,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
                 const newStart = pendingChanges.reservation_start_at ? fmt(pendingChanges.reservation_start_at) : origStart;
 
                 const origEnd = active.reservation_end_at ? fmt(active.reservation_end_at) : "—";
-                const newEnd = pendingChanges.reservation_end_at ? fmt(pendingChanges.reservation_end_at) : origEnd;
+                const _newEnd = pendingChanges.reservation_end_at ? fmt(pendingChanges.reservation_end_at) : origEnd;
 
                 const origGuests = String(active.guest_count || "—") + " Guests";
                 const newGuests = (pendingChanges.guest_count != null ? String(pendingChanges.guest_count) : String(active.guest_count || "—")) + " Guests";

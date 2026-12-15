@@ -219,7 +219,7 @@ function TableMapPage({ tables, setTables, pendingAction, role, toast }) {
     return map;
   }, [tableList]);
 
-  const areaCount = areas.length || AREAS.length;
+  const _areaCount = areas.length || AREAS.length;
   const groupedEntries = Object.entries(grouped);
 
   // Drag and Drop & Long Press

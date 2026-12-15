@@ -36,7 +36,7 @@ function ChartTooltip({ active, payload }) {
   );
 }
 
-function RevenueChart({ data = [], dateRange, rangeLabel, showHeader = true }) {
+function RevenueChart({ data = [], dateRange: _dateRange, rangeLabel, showHeader = true }) {
   const { translateLabel } = useLanguage();
   const chartData = useMemo(() => {
     let parsed = (Array.isArray(data) ? data : []).map((point) => ({

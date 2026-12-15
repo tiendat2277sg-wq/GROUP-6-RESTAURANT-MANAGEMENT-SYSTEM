@@ -11,6 +11,7 @@
  *    guest_name, guest_phone, guest_email, special_request, updated_at
  */
 
+import { TABLE_HOLD_MINUTES } from '../../../shared/reservationDeposit.js';
 import pool, { getRawPool } from "../db.js";
 import sql from '../sql-driver.js';
 import { assertItemsAllowedForTables, assertSameSeatingKind, PolicyError, sendPolicyError } from "../utils/areaDishPolicy.js";
@@ -1395,7 +1396,7 @@ export const resolveEditRequest = async (req, res) => {
           const isOmakase = seatRows.some(row => /omakase/i.test(row.area_name));
           const capacity = seatRows.reduce((sum, row) => sum + Number(row.capacity), 0);
           if (tableIds.length && (seatRows.length !== tableIds.length || capacity < guests || (isOmakase && tableIds.length !== guests) ||
-            !(await canHoldReservationTables(transaction, tableIds, start, end, Number(settings[0]?.setting_value) || 15, reservationId)))) {
+            !(await canHoldReservationTables(transaction, tableIds, start, end, TABLE_HOLD_MINUTES, reservationId)))) {
             await transaction.rollback();
             return res.status(409).json({ success: false, code: "SLOT_CONFLICT", message: "The requested tables are no longer available for the party at this time." });
           }

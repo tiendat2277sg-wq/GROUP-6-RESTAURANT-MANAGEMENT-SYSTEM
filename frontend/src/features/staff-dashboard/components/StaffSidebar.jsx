@@ -9,7 +9,7 @@ import { getNavForRole, resolveActiveNavItem } from "../config/staffNav.js";
 import { navItemToPath } from "../config/staffRoutes.js";
 
 function StaffSidebar({ role, collapsed, mobileOpen, onCloseMobile, onSignOut }) {
-  const location = useLocation();
+  const _location = useLocation();
 
   const groups = useMemo(() => {
     return getNavForRole(role).map((g) => ({

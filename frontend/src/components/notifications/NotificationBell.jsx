@@ -262,7 +262,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
       );
     };
 
-    const handleSystemAlert = (payload = {}) => {
+    const _handleSystemAlert = (payload = {}) => {
       const message = payload.message || payload.title || "System Alert";
       toast.error(message, { duration: 6000, icon: '⚠️' });
       const notificationId = `live-${Date.now()}`;

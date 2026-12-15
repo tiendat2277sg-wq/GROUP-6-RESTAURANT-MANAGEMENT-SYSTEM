@@ -90,8 +90,8 @@ export default function FloorPlanSVG({
   setZoomScale: externalSetZoomScale,
   pan: externalPan,
   setPan: externalSetPan,
-  onResetZoomAndPan,
-  onViewZone
+  onResetZoomAndPan: _onResetZoomAndPan,
+  onViewZone: _onViewZone
 }) {
   const { translateLabel } = useLanguage();
   const [activeTooltip, setActiveTooltip] = useState(null);

@@ -12,7 +12,7 @@ import { BOOKING_AREAS, DINING_PURPOSES, EVENT_AREA_HINTS, KITCHEN_VIEW_AREA_NAM
 function ReservationFormPanel({
   form,
   setField,
-  settings,
+  settings: _settings,
   timeSlots,
   isAuthenticated,
   todayStr,

@@ -268,7 +268,7 @@ export function forgotPasswordReset({
   });
 }
 
-export function changePassword({ userId, email, currentPassword, newPassword, confirmPassword }) {
+export function changePassword({ userId, email, currentPassword, newPassword, confirmPassword: _confirmPassword }) {
   const body = {
     old_password: currentPassword,
     new_password: newPassword,

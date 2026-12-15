@@ -32,12 +32,11 @@ export function checkBookingRules({ slotStart, slotEnd, guestCount, settings = {
     return "The restaurant is closed on the selected date.";
   }
 
+  // Dining time is not limited: only the START time has to fall inside a service window.
   const startMin = slotStart.getHours() * 60 + slotStart.getMinutes();
-  const sameDay = ymd(slotStart) === ymd(slotEnd);
-  const endMin = sameDay ? slotEnd.getHours() * 60 + slotEnd.getMinutes() : 24 * 60 + 1;
-  const inside = SERVICE_WINDOWS.some(([from, to]) => startMin >= from && endMin <= to);
+  const inside = SERVICE_WINDOWS.some(([from, to]) => startMin >= from && startMin < to);
   if (!inside) {
-    return "FUKU serves 10:00-15:00 and 17:00-22:00. Reservations cannot start after closing, or run into the 15:00-17:00 break or past closing time.";
+    return "FUKU serves 10:00-15:00 and 17:00-22:00. Reservations must start inside these hours.";
   }
   return null;
 }

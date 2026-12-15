@@ -65,7 +65,7 @@ function StatusChip({ status }) {
 function StaffOrderTab({
   orderTables,
   setOrderTables,
-  dataSource,
+  dataSource: _dataSource,
   user,
   toast,
   refreshing,

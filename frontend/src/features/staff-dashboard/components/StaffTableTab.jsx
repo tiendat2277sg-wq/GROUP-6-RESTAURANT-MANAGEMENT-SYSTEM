@@ -34,7 +34,6 @@ import {
   deleteStaffTableApi,
   fetchStaffReservationDetail,
   extendReservationErt,
-  extendReservationHold,
   advanceTableStage,
   fetchTableUpcomingReservations,
 } from "../services/staffApi.js";
@@ -606,7 +605,7 @@ function TableManagementTableModal() {
     setSelectedTable,
     handleUnmerge,
     handleRefreshAll,
-    handleCheckIn,
+    handleCheckIn: _handleCheckIn,
     handleReset,
     handleAdvanceStage,
   } = actions;
@@ -703,27 +702,6 @@ function TableManagementTableModal() {
     } catch (err) {
       toast(err.message || "Failed to merge tables", "error");
       handleRefreshAll();
-    }
-  };
-
-  const handleExtendHold = async (addedMinutes) => {
-    const reservationId =
-      table.active_reservation_id ||
-      table.active_occupancy_reservation_id ||
-      table.reservation_id;
-
-    if (!reservationId) {
-      toast("No reservation found for this table.", "error");
-      return;
-    }
-
-    try {
-      const userId = Number(user?.userId ?? user?.id);
-      const res = await extendReservationHold(reservationId, userId, addedMinutes);
-      toast(res.message || `Đã gia hạn giữ bàn +${addedMinutes} phút`, "success");
-      handleRefreshAll();
-    } catch (err) {
-      toast(err.message || "Failed to extend hold time", "error");
     }
   };
 
@@ -888,28 +866,6 @@ function TableManagementTableModal() {
             })}
           </div>
         </div>
-
-        {editingStatus === "Reserved" || table.active_reservation_customer_name || table.reservation_id ? (
-          <div className="staff-table-ert-actions" style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "12px 14px", borderRadius: "10px", marginTop: "12px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#15803d", fontWeight: 700, fontSize: "13px" }}>
-              <span>{translateLabel("📞 Customer Arriving Late (Extend Hold Time)")}</span>
-            </div>
-            <p style={{ fontSize: "12px", color: "#166534", margin: "4px 0 10px", lineHeight: 1.4 }}>
-              {translateLabel("Prevent system auto-release by extending table hold deadline.")}
-            </p>
-            <div className="staff-table-ert-actions__buttons" style={{ display: "flex", gap: "8px" }}>
-              <Button variant="soft" size="sm" onClick={() => handleExtendHold(15)} disabled={busy}>
-                {translateLabel("+15 min")}
-              </Button>
-              <Button variant="soft" size="sm" onClick={() => handleExtendHold(30)} disabled={busy}>
-                {translateLabel("+30 min")}
-              </Button>
-              <Button variant="soft" size="sm" onClick={() => handleExtendHold(45)} disabled={busy}>
-                {translateLabel("+45 min")}
-              </Button>
-            </div>
-          </div>
-        ) : null}
 
         {editingStatus === "Occupied" ? (
           <>
@@ -1292,6 +1248,14 @@ function StaffTableTab({
     onRefresh?.();
   }, [onRefresh]);
 
+  // No WebSocket on serverless hosting: refresh the table board periodically while visible.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") onRefresh?.();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [onRefresh]);
+
   const areas = useMemo(() => {
     const names = new Set(tables.map((t) => t.area_name).filter(Boolean));
     return Array.from(names).sort((a, b) => a.localeCompare(b));
@@ -1485,7 +1449,16 @@ function StaffTableTab({
       const userId = Number(user?.userId ?? user?.id);
       setActionBusy(true);
       try {
-        await resetStaffTable(table.table_id, userId);
+        try {
+          await resetStaffTable(table.table_id, userId);
+        } catch (err) {
+          if (err?.code !== "UNPAID_ORDER") throw err;
+          const ok = window.confirm(
+            `Bàn ${table.table_number} còn đơn #${err.data?.order_id ?? ""} CHƯA THANH TOÁN.\nTrả bàn bây giờ sẽ không thu được tiền đơn này. Vẫn trả bàn?`
+          );
+          if (!ok) return;
+          await resetStaffTable(table.table_id, userId, { force: true });
+        }
         updateTableInState(table.table_id, {
           table_status: "Cleaning",
           status: "cleaning",

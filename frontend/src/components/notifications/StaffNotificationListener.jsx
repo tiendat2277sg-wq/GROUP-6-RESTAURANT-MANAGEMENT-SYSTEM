@@ -58,7 +58,7 @@ export default function StaffNotificationListener({ user, isAuthenticated }) {
     // Phase 2: auth:session_revoked — fired when an admin/manager revokes system access.
     // Uses session_revoked_at timestamp + JWT.iat to invalidate existing tokens server-side.
     // Frontend: clear auth + redirect to Home page.
-    const handleSessionRevoked = ({ reason, code } = {}) => {
+    const handleSessionRevoked = ({ reason, code: _code } = {}) => {
       handleSignOut();
       toast.error(reason || "Your system access has been revoked. Please contact your manager.", {
         id: "session-revoked",
@@ -78,7 +78,7 @@ export default function StaffNotificationListener({ user, isAuthenticated }) {
         tableNumber,
         estimatedReleaseAt,
         nextReservationAt,
-        message,
+        message: _message,
       } = data;
 
       const releaseTime = estimatedReleaseAt

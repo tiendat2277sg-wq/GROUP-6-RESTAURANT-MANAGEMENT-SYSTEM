@@ -11,7 +11,7 @@ export const RESERVATION_STATUS_META = {
   "reject check-in": { label: "Reject Check-in", tone: "red" },
   "reject request": { label: "Reject Request", tone: "red" },
 };
-const todayIso = new Date().toISOString().split("T")[0];
+const _todayIso = new Date().toISOString().split("T")[0];
 export const QUEUE_RESERVATIONS = SHARED_MOCK_RESERVATIONS;
 
 export const ASSIGN_TABLE_OPTIONS = [

@@ -5,7 +5,7 @@ import { ORDER_STATUS_META } from "@/shared/constants.js";
 import { formatVND } from "@/core/utils/formatCurrency.js";
 import { asArray } from "@/core/utils/asArray.js";
 
-function ActiveOrdersSection({ orders, setOrders, dataSource, toast }) {
+function ActiveOrdersSection({ orders, setOrders, dataSource: _dataSource, toast }) {
   const { translateLabel } = useLanguage();
   const orderList = asArray(orders);
 

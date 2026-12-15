@@ -622,10 +622,13 @@ export async function getQrSessionHistory(req, res) {
     const [sessions] = await pool.query(
       `SELECT qr_session_id, reservation_id, table_id
        FROM dbo.QROrderSessions 
-       WHERE token = ?`,
+       WHERE token = ?
+         AND (session_status IN (N'Active', N'Pending')
+              OR closed_at >= DATEADD(MINUTE, -15, SYSDATETIME()))`,
       [token]
     );
 
+    // A closed session only keeps its receipt visible for 15 minutes after closing.
     if (!sessions || sessions.length === 0) {
       return res.status(404).json({ success: false, message: "Session not found." });
     }

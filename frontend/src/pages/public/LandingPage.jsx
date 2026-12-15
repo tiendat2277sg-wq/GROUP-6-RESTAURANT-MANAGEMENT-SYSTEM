@@ -10,7 +10,7 @@ export default function LandingPage() {
   const containerRef = useRef(null);
   const heroTextRef = useRef(null);
   const maskContainerRef = useRef(null);
-  const maskVideoRef = useRef(null);
+  const _maskVideoRef = useRef(null);
   const cardsContainerRef = useRef(null);
   const card1Ref = useRef(null);
   const card2Ref = useRef(null);

@@ -868,7 +868,7 @@ export async function askReportAI(prompt, userId) {
   }, userId);
 }
 
-export async function exportReport(intent, format, userId) {
+export async function exportReport(intent, format, _userId) {
   // Use fetch directly because managerAuthRequest expects JSON response and we need a Blob
   const token = localStorage.getItem("phurai_token") || sessionStorage.getItem("phurai_token") || localStorage.getItem("token") || sessionStorage.getItem("token");
   const headers = {
@@ -898,7 +898,7 @@ export async function exportReport(intent, format, userId) {
   window.URL.revokeObjectURL(url);
 }
 
-export async function uploadReviewedReport(file, intent, userId) {
+export async function uploadReviewedReport(file, intent, _userId) {
   const token = localStorage.getItem("phurai_token") || sessionStorage.getItem("phurai_token") || localStorage.getItem("token") || sessionStorage.getItem("token");
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;

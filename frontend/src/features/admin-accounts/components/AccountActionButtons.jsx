@@ -2,7 +2,7 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 
 export default function AccountActionButtons({
   row,
-  accountType = 'staff',
+  accountType: _accountType = 'staff',
   onReview,
   onDeactivate,
   onEdit,

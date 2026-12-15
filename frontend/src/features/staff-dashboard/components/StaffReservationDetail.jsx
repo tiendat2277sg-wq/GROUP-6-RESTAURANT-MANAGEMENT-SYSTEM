@@ -60,7 +60,7 @@ const ACTION_DISPLAY = {
 };
 
 /* ── Helpers ── */
-function fmtDate(iso) {
+function _fmtDate(iso) {
   if (!iso) return "—";
   try { return format(new Date(iso), "dd/MM/yyyy"); } catch { return "—"; }
 }
@@ -205,7 +205,7 @@ function TimelineList({ reservationId, userId, customerName }) {
 }
 
 /* ── Main component ── */
-function StaffReservationDetail({ reservation, userId, checkedInAt: checkedInAtProp }) {
+function StaffReservationDetail({ reservation, userId: _userId, checkedInAt: checkedInAtProp }) {
   const { translateLabel } = useLanguage();
   if (!reservation) return null;
 
@@ -338,7 +338,7 @@ function StaffReservationDetail({ reservation, userId, checkedInAt: checkedInAtP
         const newStart = pendingChanges.reservation_start_at ? fmt(pendingChanges.reservation_start_at) : origStart;
 
         const origEnd = reservation_end_at ? fmt(reservation_end_at) : "—";
-        const newEnd = pendingChanges.reservation_end_at ? fmt(pendingChanges.reservation_end_at) : origEnd;
+        const _newEnd = pendingChanges.reservation_end_at ? fmt(pendingChanges.reservation_end_at) : origEnd;
 
         const origGuests = String(guest_count || "—") + " Guests";
         const newGuests = (pendingChanges.guest_count != null ? String(pendingChanges.guest_count) : String(guest_count || "—")) + " Guests";
@@ -447,7 +447,7 @@ function StaffReservationDetail({ reservation, userId, checkedInAt: checkedInAtP
           <DetailRow label={translateLabel("Start Time")}>
             <EmptyVal val={reservation_start_at ? format(new Date(reservation_start_at), "HH:mm (dd/MM/yyyy)") : (start_time ? `${start_time} (${reservation_date})` : null)} />
           </DetailRow>
-          <DetailRow label={translateLabel("Est. Duration (ERT)")}><EmptyVal val={duration} fallback="60 minutes" /></DetailRow>
+          <DetailRow label={translateLabel("Est. Duration (ERT)")}><EmptyVal val={duration} fallback={(typeof document!=='undefined'&&document.documentElement.lang==='en')?"60 minutes":"60 phút"} /></DetailRow>
           <DetailRow label={translateLabel("Guests")}><EmptyVal val={guest_count} /></DetailRow>
           <DetailRow label={translateLabel("Table")}>
             <span style={{ fontWeight: 600 }}>{displayTableName || <span style={{ color: "var(--sfx-muted, #9ca3af)", fontStyle: "italic", fontWeight: 400 }}>{translateLabel("Unassigned")}</span>}</span>

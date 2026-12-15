@@ -1,4 +1,5 @@
 import { monthlyPayroll } from "../controllers/payrollController.js";
+import { TABLE_HOLD_MINUTES } from '../../../shared/reservationDeposit.js';
 import { receiptRows } from "../services/receiptRows.js";
 import express from "express";
 import multer from "multer";
@@ -1391,67 +1392,12 @@ router.patch("/reservations/:id/extend-ert", resolveUserId, requireUserId, async
 
 /**
  * POST / PATCH /api/staff/reservations/:id/extend-hold
- * Extends reservation hold time when customer calls staff to report late arrival.
+ * Disabled: the table hold time is fixed (see TABLE_HOLD_MINUTES).
  */
-async function handleExtendHoldRoute(req, res) {
-  try {
-    const reservationId = Number(req.params.id);
-    const addedMinutes = Math.max(5, Math.min(180, Number(req.body?.addedMinutes || 30)));
-
-    if (!Number.isFinite(reservationId) || reservationId <= 0) {
-      return jsonError(res, "Invalid reservation ID.", 400);
-    }
-
-    const [rows] = await pool.query(
-      `SELECT reservation_id, reservation_start_at, COALESCE(NULLIF(no_show_grace_minutes, 0), 15) AS no_show_grace_minutes, reservation_status
-       FROM dbo.Reservations
-       WHERE reservation_id = ?`,
-      [reservationId]
-    );
-
-    if (!rows || !rows.length) {
-      return jsonError(res, "Reservation not found.", 404);
-    }
-
-    const r = rows[0];
-    const currentGrace = Number(r.no_show_grace_minutes) || 15;
-    const newGrace = currentGrace + addedMinutes;
-
-    await pool.query(
-      `UPDATE dbo.Reservations
-       SET no_show_grace_minutes = ?,
-           updated_at = SYSDATETIME()
-       WHERE reservation_id = ?`,
-      [newGrace, reservationId]
-    );
-
-    // Socket notification
-    try {
-      const io = (await import("../socket.js")).getIO();
-      if (io) {
-        io.to("room:staff").to("room:manager").emit("table:status_changed", {
-          reservation_id: reservationId,
-          reason: "hold_extended",
-          added_minutes: addedMinutes,
-          new_grace_minutes: newGrace,
-        });
-      }
-    } catch { /* ignore */ }
-
-    const startMs = new Date(r.reservation_start_at).getTime();
-    const newDeadlineMs = startMs + newGrace * 60 * 1000;
-    const newDeadline = new Date(newDeadlineMs).toISOString();
-
-    return jsonOk(res, {
-      message: `Hold time extended by +${addedMinutes}m. New grace period: ${newGrace}m.`,
-      new_grace_minutes: newGrace,
-      hold_deadline: newDeadline,
-    });
-  } catch (err) {
-    console.error("[POST/PATCH /staff/reservations/:id/extend-hold] Error:", err);
-    return jsonError(res, "Could not extend hold time.");
-  }
-};
+async function handleExtendHoldRoute(_req, res) {
+  // Table hold is a fixed 15 minutes after the reservation time; it cannot be extended.
+  return jsonError(res, `Table hold time is fixed at ${TABLE_HOLD_MINUTES} minutes and cannot be extended.`, 409);
+}
 
 router.post("/reservations/:id/extend-hold", resolveUserId, requireUserId, handleExtendHoldRoute);
 router.patch("/reservations/:id/extend-hold", resolveUserId, requireUserId, handleExtendHoldRoute);
@@ -1572,7 +1518,7 @@ async function resolveStaffChangeRequest(req, res) {
         const end = new Date(rcr.requested_end_at ?? rcr.reservation_end_at);
         if (seats.length !== finalTableIds.length || capacity < guests
           || (seats.some(seat => isOmakaseAreaName(seat.area_name)) && finalTableIds.length !== guests)
-          || !(await canHoldReservationTables(connection, finalTableIds, start, end, Number(setting?.setting_value) || 15, rcr.reservation_id))) {
+          || !(await canHoldReservationTables(connection, finalTableIds, start, end, TABLE_HOLD_MINUTES, rcr.reservation_id))) {
           await connection.rollback();
           return res.status(409).json({ success:false, code:"SLOT_CONFLICT", message:"The requested tables are no longer available for this party at that time." });
         }

@@ -30,11 +30,11 @@ const STATUS_META = {
   "Ready":           { label: "Ready ✓",          color: "#4caf7d", bg: "rgba(76,175,125,.12)",  order: 3 },
 };
 
-function statusMeta(status) {
+function _statusMeta(status) {
   return STATUS_META[status] ?? { label: status, color: "#888", bg: "rgba(136,136,136,.1)", order: 99 };
 }
 
-function formatWait(seconds) {
+function _formatWait(seconds) {
   const s = Number(seconds) || 0;
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
@@ -229,14 +229,14 @@ function StaffKdsTab({ user, toast, onRefresh, refreshing }) {
   // Full FSM queue from kitchenController
   const [queue, setQueue]           = useState([]);
   // Also keep the legacy ready/delayed for the summary panels
-  const [readyItems, setReadyItems] = useState([]);
+  const [_readyItems, setReadyItems] = useState([]);
   const [loading, setLoading]       = useState(true);
   const [busyId, setBusyId]         = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null); // ticket | null
-  const [activeFilter, setActiveFilter] = useState("all"); // 'all' | 'ready' | 'preparing' | 'pending'
+  const [_activeFilter, _setActiveFilter] = useState("all"); // 'all' | 'ready' | 'preparing' | 'pending'
 
-  const userId = user?.userId ?? user?.user_id ?? user?.id;
+  const _userId = user?.userId ?? user?.user_id ?? user?.id;
 
   // ── Data loading ────────────────────────────────────────────────────────────
   const loadQueue = useCallback(async (silent = false) => {
@@ -441,7 +441,7 @@ function StaffKdsTab({ user, toast, onRefresh, refreshing }) {
             const colTickets = queue.filter(t => t.kitchen_status === status);
             const statusLabel = status === "Sent To Kitchen" ? "Sent" : status;
             
-            const markerColor = 
+            const _markerColor = 
               status === "Pending" ? "#f5a623" :
               status === "Sent To Kitchen" ? "#4a90e2" :
               status === "Preparing" ? "#bd10e0" : "#7ed321";

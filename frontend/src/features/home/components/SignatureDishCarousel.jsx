@@ -458,7 +458,7 @@ function SignatureDishCarousel() {
     });
   };
 
-  const goPrev = () => {
+  const _goPrev = () => {
     scrollToCard(activeIndexRef.current - 1, {
       loop: true,
       userAction: true,

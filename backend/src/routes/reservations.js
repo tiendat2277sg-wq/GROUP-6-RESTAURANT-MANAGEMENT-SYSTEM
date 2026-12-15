@@ -2,6 +2,7 @@ import { canHoldPromoCode, promoUnavailableMessage } from '../services/reservati
 import { getAreaDeposit } from "../utils/areaDepositConfig.js";
 import { sqlLocalDateTime } from "../utils/sqlLocalDateTime.js";
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
+import { TABLE_HOLD_MINUTES } from '../../../shared/reservationDeposit.js';
 import express from "express";
 import { randomBytes } from "node:crypto";
 import { calculateReservationDeposit, MAX_ONLINE_RESERVATION_GUESTS } from "../../../shared/reservationDeposit.js";
@@ -148,7 +149,7 @@ async function loadSettings() {
     open_time: map.open_time || "10:00",
     close_time: map.close_time || "22:00",
     max_guests: Math.min(Number(map.max_guests) || MAX_ONLINE_RESERVATION_GUESTS, MAX_ONLINE_RESERVATION_GUESTS),
-    table_hold_min: Number(map.table_hold_min) || 15,
+    table_hold_min: TABLE_HOLD_MINUTES,
     cancel_deadline_h: Number(map.cancel_deadline_h) || 2,
     restaurant_name: map.restaurant_name || "FUKU",
     restaurant_address: map.restaurant_address || "",
@@ -335,7 +336,7 @@ router.get("/availability", async (req, res) => {
 
     const slotEnd = new Date(slotStart.getTime() + durationMinutes * 60000);
     const settings = await settingsPromise;
-    const bufferMinutes = Number(settings.table_hold_min) || 15;
+    const bufferMinutes = TABLE_HOLD_MINUTES;
     const tableAssignmentStatus = TABLE_ASSIGNMENT_STATUS.CONFIRMED;
 
     if (Number(req.query.guestCount) > settings.max_guests) {
@@ -709,7 +710,7 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
 
   try {
     const settings = await loadSettings();
-    const bufferMinutes = Number(settings.table_hold_min) || 15;
+    const bufferMinutes = TABLE_HOLD_MINUTES;
 
     if (guestCount > settings.max_guests) {
       return res.status(400).json({
@@ -721,12 +722,11 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
     const openMin = timeToMinutes(settings.open_time);
     const closeMin = timeToMinutes(settings.close_time);
     const startMin = slotStart.getHours() * 60 + slotStart.getMinutes();
-    const endMin = startMin + Math.round((slotEnd - slotStart) / 60000);
 
     if (
       openMin != null &&
       closeMin != null &&
-      (startMin < openMin || endMin > closeMin)
+      (startMin < openMin || startMin >= closeMin)
     ) {
       return res.status(400).json({
         success: false,
@@ -736,12 +736,12 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
 
     // Service windows: lunch 10:00-15:00, dinner 17:00-22:00 (15:00-17:00 break).
     const insideServiceWindow = [[600, 900], [1020, 1320]].some(
-      ([from, to]) => startMin >= from && endMin <= to
+      ([from, to]) => startMin >= from && startMin < to
     );
     if (!insideServiceWindow) {
       return res.status(400).json({
         success: false,
-        message: "FUKU serves 10:00-15:00 and 17:00-22:00. Reservations cannot start or run into the 15:00-17:00 break.",
+        message: "FUKU serves 10:00-15:00 and 17:00-22:00. Reservations must start inside these hours.",
       });
     }
 

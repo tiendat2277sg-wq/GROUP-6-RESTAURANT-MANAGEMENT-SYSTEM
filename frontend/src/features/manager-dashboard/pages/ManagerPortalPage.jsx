@@ -455,7 +455,7 @@ function ManagerPortalPage({
     []
   );
 
-  const refreshReservations = useCallback(async () => {
+  const _refreshReservations = useCallback(async () => {
     if (!hasAccess) return;
     try {
       const res = await fetchAllReservations(currentUser?.user_id);

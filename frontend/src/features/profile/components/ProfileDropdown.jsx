@@ -91,13 +91,13 @@ function ProfileDropdown({
   isOpen,
   onClose,
   currentUser,
-  status,
+  status: _status,
   onMyProfile,
   onMyReservations,
   onMyFavorites,
   onViewQrTable,
   onSignOut,
-  onOpenAuth,
+  onOpenAuth: _onOpenAuth,
 }) {
   const { translateLabel } = useLanguage();
   const menuRef = useRef(null);

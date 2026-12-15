@@ -11,7 +11,7 @@ const KITCHEN_NEXT_LABEL = {
   ready: "Hand off",
 };
 
-function KitchenDisplaySection({ tickets, setTickets, dataSource, toast }) {
+function KitchenDisplaySection({ tickets, setTickets, dataSource: _dataSource, toast }) {
   const { translateLabel } = useLanguage();
   const ticketList = asArray(tickets);
 

@@ -16,7 +16,7 @@ export default function FloorPlanSetup() {
   // Modal states
   const [isAddTableModalOpen, setIsAddTableModalOpen] = useState(false);
   const [isAddAreaModalOpen, setIsAddAreaModalOpen] = useState(false);
-  const [editingTable, setEditingTable] = useState(null);
+  const [_editingTable, _setEditingTable] = useState(null);
 
   // Form states
   const [newTableName, setNewTableName] = useState('');

@@ -11,7 +11,7 @@ function formatVND(val) {
 }
 
 export default function CheckoutQR({ 
-  status, orderId, amount, historyData, originalAmount,
+  status, orderId, amount, historyData, originalAmount: _originalAmount,
   voucherCode, setVoucherCode, appliedVoucher, applying, voucherError, onApplyVoucher,
   onRetry, tableToken
 }) {

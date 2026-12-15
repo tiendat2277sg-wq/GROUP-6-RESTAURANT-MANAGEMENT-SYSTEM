@@ -9,7 +9,7 @@ export default function TableUnit({ tableData, capacity, status, isSelected, isD
   const locked=!['Available','CurrentTable'].includes(status);
   const profile = SHAPES[tableData.type];
 
-  const handleTableClick = (e) => {
+  const handleTableClick = (_e) => {
     onHideTooltip();
     if (status === 'OutOfArea' || status === 'SelectionFull') return; // greyed out by the area filter / selection already complete
     onClick(tableData.id);

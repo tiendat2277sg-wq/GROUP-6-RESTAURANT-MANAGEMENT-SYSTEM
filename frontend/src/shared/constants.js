@@ -212,11 +212,11 @@ export function prepareChartSeries(filteredSeries) {
   }));
 }
 
-export function expandReservationsForDemo(reservations, today) {
+export function expandReservationsForDemo(reservations, _today) {
   return reservations || [];
 }
 
-export function deriveKpisForRange(baseKpis, dailyRevenueSeries, dateRange, demoReservations) {
+export function deriveKpisForRange(baseKpis, dailyRevenueSeries, dateRange, _demoReservations) {
   if (!baseKpis) return [];
   const filtered = filterDailyRevenue(dailyRevenueSeries, dateRange);
   const totalRev = filtered.reduce((sum, item) => sum + item.revenue, 0);

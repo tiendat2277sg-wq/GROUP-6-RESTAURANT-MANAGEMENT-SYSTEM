@@ -142,3 +142,30 @@ test('every table-view active_order lookup ignores orders of closed QR sessions'
     assert.match(src, /qs\.session_status IN \(N'Active', N'Pending'\)/, f);
   }
 });
+
+test('resetTable refuses tables with an unpaid order unless forced', () => {
+  const src = read('../src/controllers/staffController.js');
+  assert.match(src, /code: "UNPAID_ORDER"/);
+  assert.match(src, /req\.body\?\.force !== true/);
+});
+
+test('lazy maintenance also runs no-show, stale-data and reminder jobs', () => {
+  const src = read('../src/middleware/lazyMaintenance.js');
+  for (const name of ['sweepNoShows', 'runStaleDataCleanup', 'runReservationReminders']) assert.match(src, new RegExp(name));
+});
+
+test('QR session history is hidden once the session has been closed for over 15 minutes', () => {
+  const src = read('../src/controllers/qrSessionController.js');
+  assert.match(src, /session_status IN \(N'Active', N'Pending'\)\s*\n\s*OR closed_at >= DATEADD\(MINUTE, -15/);
+});
+
+test('table hold and payment wait are both fixed at 15 minutes and cannot be changed', async () => {
+  const shared = await import('../../shared/reservationDeposit.js');
+  assert.equal(shared.TABLE_HOLD_MINUTES, 15);
+  assert.equal(shared.DEPOSIT_HOLD_MINUTES, 15);
+  assert.match(read('../src/routes/staff.js'), /cannot be extended/);
+  assert.match(read('../src/controllers/adminSettingsController.js'), /table_hold_min'\) setting_value = String\(TABLE_HOLD_MINUTES\)/);
+  for (const f of ['../src/routes/reservations.js', '../src/controllers/customerReservationController.js']) {
+    assert.doesNotMatch(read(f), /table_hold_min\) \|\| 15/, f);
+  }
+});

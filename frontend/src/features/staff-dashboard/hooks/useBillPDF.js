@@ -91,7 +91,7 @@ function buildReceiptHTML(bill, options = {}) {
 
   const discountAmount = Number(bill.discount_amount || bill.applied_promo?.discount_amount || 0);
   const promoCode = bill.applied_promo?.promo_code || bill.applied_promo_code || null;
-  const promoName = bill.applied_promo?.promotion_name || "";
+  const _promoName = bill.applied_promo?.promotion_name || "";
 
   const serviceCharge = Number(bill.service_charge || (subtotal * 0.05) || 0);
   const finalTotal = Number(bill.total_amount || (subtotal - discountAmount + serviceCharge));

@@ -2,7 +2,7 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function StaffEditReservationModal({ reservation, userId, onClose, onSuccess, allReservations }) {
+export default function StaffEditReservationModal({ reservation, userId: _userId, onClose, onSuccess, allReservations }) {
   const { translateLabel } = useLanguage();
   const [form, setForm] = useState({
     date: reservation.reservation_date || '',

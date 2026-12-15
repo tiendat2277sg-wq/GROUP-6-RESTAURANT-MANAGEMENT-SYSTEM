@@ -29,7 +29,7 @@ function downscaleImage(dataUrl) {
 
 export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], onPreviewImage, canAddToCart = false, isDineInOnly = () => false, onAddToCart }) {
   const { translateLabel, language } = useLanguage();
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [_selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
   const [aiResponse, setAiResponse] = useState(null);

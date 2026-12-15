@@ -34,7 +34,7 @@ const TABS = [
 function ReportsSection({
   kpis,
   reservations,
-  bestSellers,
+  bestSellers: _bestSellers,
   stats,
   utilization,
   revenue,

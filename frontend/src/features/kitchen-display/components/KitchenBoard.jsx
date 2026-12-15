@@ -34,6 +34,7 @@ export default function KitchenBoard() {
       auth: done => done(sessionStorage.getItem("kds_device_token") ? {deviceToken:sessionStorage.getItem("kds_device_token")} : {token:getAuthToken()}),
       withCredentials: true,
       transports: ["websocket"],
+      reconnectionAttempts: 3,
       autoConnect: true
     });
 
@@ -47,13 +48,20 @@ export default function KitchenBoard() {
     });
 
     // Listen to global order events from customers
-    const handleOrderAlert = (payload) => {
+    const handleOrderAlert = (_payload) => {
       console.log("[KITCHEN] Real-time order received. Refreshing UI...");
       fetchTickets();
     };
     socket.on('NEW_KITCHEN_ORDER', handleOrderAlert);
 
-    return () => socket.disconnect();
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "visible") fetchTickets();
+    }, 15000);
+
+    return () => {
+      window.clearInterval(poll);
+      socket.disconnect();
+    };
   }, [fetchTickets]);
 
   const pendingTickets = tickets.filter(t => {
