@@ -1,4 +1,4 @@
-# Phurai — bản local Windows
+# FUKU — bản local Windows
 
 ## Chạy ứng dụng
 
@@ -11,6 +11,8 @@ Gói đã kèm Node.js 24.11.0, npm, node_modules, frontend đã build, ảnh, v
 Với database mới, dùng `npm run db:init` để nạp dữ liệu mẫu hoặc `npm run db:init:local` để nạp bộ dữ liệu lịch sử. Cả hai lệnh kiểm tra database trống trước khi tạo bảng.
 
 ## Đăng nhập dữ liệu mẫu
+
+> Database online dùng chung của nhóm có tài khoản riêng `*@fuku.vn` (xem README.md). Bảng dưới chỉ áp dụng khi nạp database local mới từ `database/System_Restaurant.sql`.
 
 | Vai trò | Email | Mật khẩu ban đầu |
 |---|---|---|

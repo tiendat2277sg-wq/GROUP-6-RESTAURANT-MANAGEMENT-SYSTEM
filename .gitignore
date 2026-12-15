@@ -56,3 +56,6 @@ _to_delete/
 **/.vite/
 .cache/
 
+
+# Personal AI tooling
+.agyrules

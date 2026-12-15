@@ -12,7 +12,7 @@ export async function applyProductionMigrations(pool, expectedDatabase) {
   if (target.database_name !== expectedDatabase || !target.user_accounts || !target.restaurant_tables || !target.kitchen_devices)
     throw new Error('Restore the restaurant database before applying incremental migrations.');
 
-  await pool.request().batch(await readFile(new URL('../../../database/migrations/003_realtime_session_versions.sql', import.meta.url), 'utf8'));
+  await pool.request().batch(await readFile(new URL('../../../database/migrations/005_realtime_session_versions.sql', import.meta.url), 'utf8'));
   await pool.request().batch(await readFile(new URL('../../../database/2026-11-08-payment-intents.sql', import.meta.url), 'utf8'));
   await ensurePayosSchema();
   await ensureOmakaseSchema(pool);
