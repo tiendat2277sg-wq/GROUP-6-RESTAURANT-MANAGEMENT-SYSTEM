@@ -998,7 +998,6 @@ export default function ReservationDetails({
   const handleConfirmSummary = async (e) => {
     if (e) e.preventDefault();
     if (isTransitioningRef.current) {
-      console.log("Already transitioning. Ignoring click.");
       return;
     }
     const newErrors = {};
@@ -1092,11 +1091,9 @@ export default function ReservationDetails({
       newErrors.startTime = "Booking start time plus hold duration exceeds midnight.";
     }
 
-    console.log("handleConfirmSummary invoked. newErrors:", newErrors, "isCase3Invalid:", isCase3Invalid, "selectedTableId:", selectedTableId);
     setErrors(newErrors);
 
     if (Object.keys(newErrors).length === 0 && !isCase3Invalid && !error) {
-      console.log("Validation passed. Calling onContinue with form payload...");
       isTransitioningRef.current = true;
       setIsTransitioning(true);
       const payload = {
@@ -1116,7 +1113,6 @@ export default function ReservationDetails({
         setIsTransitioning(false);
       }
     } else {
-      console.log("Validation failed. Errors found:", Object.keys(newErrors));
       // Scroll to the first error
       const firstErrorField = Object.keys(newErrors)[0];
       scrollFieldIntoView(firstErrorField);

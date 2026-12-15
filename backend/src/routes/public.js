@@ -1,15 +1,16 @@
 import express from "express";
 import { getQrSessionHistory, submitQrOrderPublic, cancelOrderItem, applyPromoCodeToQrSession, updateOrderItemQuantity } from '../controllers/qrSessionController.js';
 import { getMenu } from '../controllers/menuController.js';
+import { requireQrSession, requireQrItemAccess } from '../middleware/qrAccess.js';
 
 const router = express.Router();
 
 // Public menu alias used by the landing page and integration clients.
 router.get('/menu', getMenu);
 
-router.post("/qr-order/submit", submitQrOrderPublic);
-router.delete("/qr-order/items/:itemId", cancelOrderItem);
-router.patch("/qr-order/items/:itemId/quantity", updateOrderItemQuantity);
+router.post("/qr-order/submit", requireQrSession, submitQrOrderPublic);
+router.delete("/qr-order/items/:itemId", requireQrItemAccess, cancelOrderItem);
+router.patch("/qr-order/items/:itemId/quantity", requireQrItemAccess, updateOrderItemQuantity);
 router.get("/qr-order/session/:token/history", getQrSessionHistory);
 router.post("/qr-order/session/:token/apply-promo", applyPromoCodeToQrSession);
 
