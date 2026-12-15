@@ -94,7 +94,7 @@ test('table reset response only uses variables that exist', () => {
 });
 
 test('reservation timeout can see the table it must free, and email.js has a db pool', () => {
-  assert.match(read('../src/controllers/customer.controller.js'), /const \{ reservationId, finalTableId \} = await withTransaction/);
+  assert.match(read('../src/controllers/customer.controller.js'), /const \{ reservationId \} = await withTransaction/);
   assert.match(read('../src/email.js'), /import pool from "\.\/db\.js"/);
   assert.doesNotMatch(read('../src/controllers/managerReservationController.js'), /resolveShift\(/);
 });
@@ -124,4 +124,14 @@ test('table stage and release labels are translated before display', () => {
   assert.match(stage, /translateLabel\(detail\)/);
   const rel = read('../../frontend/src/components/common/TableReleaseIndicator.jsx');
   assert.doesNotMatch(rel, /\{sourceLabel\}<\/span>/, 'source label must go through translateLabel');
+});
+
+test('table view ignores unpaid orders left by closed QR sessions', () => {
+  const src = read('../src/controllers/tableController.js');
+  assert.match(src, /qs\.session_status IN \(N'Active', N'Pending'\)/);
+});
+
+test('unpaid-hold expiry no longer relies on an in-request setTimeout', () => {
+  assert.doesNotMatch(read('../src/controllers/customer.controller.js'), /setTimeout\(/);
+  assert.match(read('../src/index.js'), /app\.use\('\/api', lazyMaintenance\)/);
 });

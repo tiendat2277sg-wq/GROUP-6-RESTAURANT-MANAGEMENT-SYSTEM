@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { request, authHeaders } from '@/core/api/httpClient';
 

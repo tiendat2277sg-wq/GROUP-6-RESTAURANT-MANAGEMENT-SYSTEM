@@ -1,11 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  SectionHead,
-  Button,
-  EmptyState,
-  NotConnectedNote,
-} from "./StaffUI.jsx";
+import { Button, EmptyState } from "./StaffUI.jsx";
 import StaffAddItemModal from "./StaffAddItemModal.jsx";
 import { isOmakaseAreaName } from "@/features/reservations/utils/omakasePolicy.js";
 import StaffItemNotesModal from "./StaffItemNotesModal.jsx";
@@ -15,8 +10,6 @@ import {
   updateStaffOrderItemStatus,
   voidStaffOrderItem,
 } from "../services/staffApi.js";
-import { DEMO_NOTICE } from "@/shared/constants.js";
-import { asArray } from "@/core/utils/asArray.js";
 import "../styles/staff-order-tab.css";
 
 const STATUS_LABELS = {

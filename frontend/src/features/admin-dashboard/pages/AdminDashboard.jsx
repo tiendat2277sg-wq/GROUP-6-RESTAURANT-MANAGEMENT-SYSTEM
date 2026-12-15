@@ -1,5 +1,4 @@
-import React from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import AdminLayout from '../components/layout/AdminLayout';
 import AuditLogTable from '../components/AuditLogTable';
 import SettingsEditor from '../components/SettingsEditor';

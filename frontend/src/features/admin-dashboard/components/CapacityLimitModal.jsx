@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
 import { Lock } from 'lucide-react';
 
 export default function CapacityLimitModal({ isOpen, onClose }) {

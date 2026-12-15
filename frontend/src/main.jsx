@@ -10,12 +10,7 @@ import { installPhoneInputGuard } from '@/core/utils/phoneInputGuard.js';
 installPhoneInputGuard();
 
 createRoot(document.getElementById('root')).render(
-    <BrowserRouter
-      future={{
-        v7_startTransition: true,
-        v7_relativeSplatPath: true,
-      }}
-    >
+    <BrowserRouter>
       <LanguageProvider>
         <AuthProvider>
           <App />

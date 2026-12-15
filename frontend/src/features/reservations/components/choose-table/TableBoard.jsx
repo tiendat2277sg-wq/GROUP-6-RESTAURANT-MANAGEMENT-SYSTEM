@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { LockKeyhole, X, Search, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import {areaLabel} from './tablePresentation';
 import FloorPlanSVG, { normalizeStatus } from './FloorPlanSVG';

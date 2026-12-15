@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { apiGet } from '@/core/api/httpClient';
 import { Eye, Clock, User, Target, Search } from 'lucide-react';
 

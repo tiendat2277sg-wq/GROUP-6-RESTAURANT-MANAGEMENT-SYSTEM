@@ -13,13 +13,7 @@
  *   emptyMessage  string
  */
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  SkeletonPresence,
-  TableSkeleton,
-  listContainerVariants,
-  listItemVariants,
-  Skeleton,
-} from '@/components/ui/Skeleton';
+import { SkeletonPresence, listContainerVariants, listItemVariants, Skeleton } from '@/components/ui/Skeleton';
 
 export default function AdminDataTable({
   columns,

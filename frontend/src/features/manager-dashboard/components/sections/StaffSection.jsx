@@ -13,18 +13,9 @@ import { motion } from "framer-motion";
 import { listContainerVariants, listItemVariants } from "@/components/ui/Skeleton";
 import { ManagerModal } from "../ManagerOverlay.jsx";
 import Icon from "../ManagerIcons.jsx";
-import {
-  SectionHead,
-  ContentPanel,
-  Toolbar,
-  SearchField,
-  StatusBadge,
-  Button,
-  EmptyState,
-} from "../ManagerUI.jsx";
+import { SectionHead, SearchField, Button, EmptyState } from "../ManagerUI.jsx";
 import { useManagerPortal } from "../../context/ManagerPortalContext.jsx";
 import StatusFilterDropdown from "@/features/admin-accounts/components/StatusFilterDropdown.jsx";
-import AccountsSectionHeader from "@/features/admin-accounts/components/AccountsSectionHeader.jsx";
 import {
   getEmployees,
   getJobTitles,

@@ -1,7 +1,7 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Eye, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import TableUnit from './TableUnit';
 import { TABLES } from '../../config/floorPlanConfig';
 import { validateTableCapacity } from '../../utils/validateTableCapacity';

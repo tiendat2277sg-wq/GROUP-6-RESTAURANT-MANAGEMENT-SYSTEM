@@ -1,7 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { editStaffReservation } from '../services/staffApi';
 
 export default function StaffEditReservationModal({ reservation, userId, onClose, onSuccess, allReservations }) {
   const { translateLabel } = useLanguage();

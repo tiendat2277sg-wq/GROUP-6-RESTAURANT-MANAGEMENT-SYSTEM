@@ -1,4 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
+import { fmtTakeoutPrice } from '@/features/content/utils/takeoutPrice.js';
 import { useState } from "react";
 import takeoutHero from "@/assets/images/takeout/takeout-hero.png";
 import takeoutArrow from "@/assets/images/takeout/takeout-arrow.svg";
@@ -108,7 +109,6 @@ const dinnerVegetables = [
   { title: "TOFU & VEGETABLE SPICY GARLIC", price: "25" },
 ];
 
-const fmtUsd = (v) => (/^\d+(\.\d+)?$/.test(String(v).trim()) ? `$${String(v).trim()}` : v);
 
 function MenuItem({ title, description, price, simple = false }) {
   const { translateLabel } = useLanguage();
@@ -116,7 +116,7 @@ function MenuItem({ title, description, price, simple = false }) {
     return (
       <div className="takeout-menu__item takeout-menu__item--simple">
         <p className="takeout-menu__item-title">{translateLabel(title)}</p>
-        <span className="takeout-menu__item-price">{fmtUsd(price)}</span>
+        <span className="takeout-menu__item-price">{fmtTakeoutPrice(price)}</span>
       </div>
     );
   }
@@ -129,7 +129,7 @@ function MenuItem({ title, description, price, simple = false }) {
           <p className="takeout-menu__item-description">{translateLabel(description)}</p>
         ) : null}
       </div>
-      <span className="takeout-menu__item-price">{fmtUsd(price)}</span>
+      <span className="takeout-menu__item-price">{fmtTakeoutPrice(price)}</span>
     </div>
   );
 }
@@ -150,7 +150,7 @@ function LunchMenu() {
             {translateLabel("Sashimi salad, assorted sushi, black cod with miso, tenderloin anticucho & miso soup")}
           </p>
           <span className="takeout-menu__item-price takeout-menu__item-price--center">
-            $59
+            {fmtTakeoutPrice("59")}
           </span>
         </div>
       </div>
@@ -184,7 +184,7 @@ function LunchMenu() {
           {translateLabel("TUNA | SALMON | YELLOWTAIL | LOBSTER* | WAGYU*")}
         </p>
         <p className="takeout-menu__section-note takeout-menu__section-note--small">
-          {translateLabel("*ADDITIONAL CHARGES APPLY FOR LOBSTER ($3.00 PER TACO) AND WAGYU ($12.00 PER TACO)")}
+          {translateLabel("*ADDITIONAL CHARGES APPLY FOR LOBSTER (75.000 VND PER TACO) AND WAGYU (300.000 VND PER TACO)")}
         </p>
       </div>
 

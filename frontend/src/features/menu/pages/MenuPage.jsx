@@ -1,7 +1,7 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import '../styles/menu.css';
 import MenuGrid from '../components/MenuGrid.jsx';
 import MenuImagePreview from '../components/MenuImagePreview.jsx';
@@ -23,7 +23,7 @@ import { flattenMenuDishes, menuCategories } from '../data/menuData.js';
 import omakaseCover from '@/assets/images/menu/omakase-experience-cover.jpg';
 
 
-import { normalizePrice, formatVND } from '@/core/utils/formatCurrency';
+import { normalizePrice } from '@/core/utils/formatCurrency';
 import { isMenuCustomer } from '../utils/menuCustomer.js';
 import { isDishAllowed, isOmakaseAreaName } from '@/features/reservations/utils/omakasePolicy.js';
 

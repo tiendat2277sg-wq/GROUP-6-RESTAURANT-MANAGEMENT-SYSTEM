@@ -1,7 +1,7 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CalendarCheck, CalendarX, XCircle, ShoppingBag, Wallet, Gem, Calendar, ChevronDown, ArrowRight, History, X, ChevronRight, UtensilsCrossed } from 'lucide-react';
+import { CalendarCheck, CalendarX, XCircle, ShoppingBag, Wallet, Gem, Calendar, ArrowRight, History, X, ChevronRight, UtensilsCrossed } from 'lucide-react';
 import StatCard from './StatCard';
 import { ExpenditureTrendChart, OrderCategoryChart } from './DashboardCharts';
 import {

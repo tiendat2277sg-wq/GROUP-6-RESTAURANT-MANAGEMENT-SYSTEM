@@ -2,12 +2,7 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PaymentConfirmedDialog from '@/features/payment/components/PaymentConfirmedDialog.jsx';
 import { useNavigate } from "react-router-dom";
-import {
-  SectionHead,
-  Button,
-  EmptyState,
-  NotConnectedNote,
-} from "./StaffUI.jsx";
+import { Button, EmptyState } from "./StaffUI.jsx";
 import {
   applyStaffPromoCode,
   checkoutStaffPayment,
@@ -18,7 +13,6 @@ import {
   fetchOrderTimeline,
   verifyCustomerEmailApi,
 } from "../services/staffApi.js";
-import { DEMO_NOTICE } from "@/shared/constants.js";
 import { SplitBillModal } from "./SplitBillModal.jsx";
 import { SplitAmountModal } from "./SplitAmountModal.jsx";
 import PayOSCheckoutCard from '@/features/payment/components/PayOSCheckoutCard.jsx';

@@ -3,7 +3,7 @@ import React, { useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Pagination } from '@/components/ui/Pagination';
-import { Users, UserCheck, UserX, Star, Clock, Calendar } from 'lucide-react';
+import { Users, UserCheck, UserX, Star } from 'lucide-react';
 import { format } from 'date-fns';
 import { fadeScaleVariants, listContainerVariants, listItemVariants } from '@/components/ui/Skeleton';
 import '@/features/admin-dashboard/styles/AdminAccountsPage.css';
@@ -12,8 +12,6 @@ import StaffSection from '@/features/manager-dashboard/components/sections/Staff
 import { ManagerPortalContext } from '@/features/manager-dashboard/context/ManagerPortalContext';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import ReviewCustomerModal from '@/features/admin-dashboard/components/ReviewCustomerModal';
-import AdminDataTable from '@/features/admin-dashboard/components/AdminDataTable';
-import AccountsSectionHeader from '../components/AccountsSectionHeader';
 import StatusFilterDropdown from '../components/StatusFilterDropdown';
 import AccountActionButtons from '../components/AccountActionButtons';
 import { SearchField } from '@/features/manager-dashboard/components/ManagerUI';

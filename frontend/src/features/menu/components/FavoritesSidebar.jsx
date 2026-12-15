@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Bookmark, Trash2, Search } from 'lucide-react';
 import { useMenuFavorites } from '../context/MenuFavoritesContext.jsx';
-import { formatVND } from '@/core/utils/formatCurrency';
 import { menuImages, resolveDishImage } from '../data/menuAssets.js';
 
 const FALLBACK_IMAGE = menuImages.hero;

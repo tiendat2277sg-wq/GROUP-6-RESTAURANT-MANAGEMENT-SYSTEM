@@ -16,7 +16,6 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
  *   isFlashing {bool} — legacy: forces green flash for live payment events
  */
 
-import React from "react";
 import { RESERVATION_STATUS_META } from "@/shared/reservationStatus.js";
 import "@/styles/shared/ReservationStatusBadge.css";
 

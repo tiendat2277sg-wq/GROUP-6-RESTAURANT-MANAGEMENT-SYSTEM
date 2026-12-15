@@ -6,19 +6,9 @@ import { dateRangeQuery, toApiDate } from '@/core/utils/apiDate.js';
 import PortalIcon from '@/components/portal/PortalIcon.jsx';
 import '../styles/AdminDashboardPage.css';
 import '../../manager-dashboard/styles/manager-dashboard.css';
-import {
-  SkeletonPresence,
-  Skeleton,
-  KpiSkeleton,
-  fadeScaleVariants,
-  listContainerVariants,
-  listItemVariants,
-} from '@/components/ui/Skeleton';
+import { Skeleton, KpiSkeleton, fadeScaleVariants, listContainerVariants, listItemVariants } from '@/components/ui/Skeleton';
 import AdminReviewsTable from '../components/AdminReviewsTable.jsx';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-  LineChart, Line, PieChart, Pie, Cell, AreaChart, Area,
-} from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
 
 const COLORS = ['#9f8655', '#5a8bb0', '#2f7d4f', '#b7791f', '#7c5cbf', '#b42318', '#3a6ea5', '#e3d6b8'];
 

@@ -1,6 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useEffect, useRef, useState } from 'react';
-import OutlineButton from '@/components/common/OutlineButton';
 import { useScrollReveal } from '@/hooks/useScrollReveal';
 import { homeImages } from '../data/homeAssets.js';
 import '@/features/home/styles/SignatureDishCarousel.css';

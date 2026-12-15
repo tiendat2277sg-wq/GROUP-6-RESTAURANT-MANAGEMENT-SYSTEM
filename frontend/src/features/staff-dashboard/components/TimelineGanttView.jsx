@@ -1,6 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { computeGanttRange } from "../utils/ganttRange.js";
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { formatBookingId } from "@/features/reservations/utils/formatBookingId.js";
 import { authHeaders } from "@/core/api/httpClient.js";
 import "../styles/gantt-timeline.css";

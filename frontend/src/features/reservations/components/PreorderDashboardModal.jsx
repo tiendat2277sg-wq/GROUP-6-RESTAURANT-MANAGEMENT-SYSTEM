@@ -1,6 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { isDishAllowed, pruneCartForSeating, seatingKind } from '../utils/omakasePolicy.js';
-import React, { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { formatVND } from "@/core/utils/formatCurrency.js";
 import { menuImages, resolveDishImage } from "@/features/menu/data/menuAssets.js";

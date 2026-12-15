@@ -1,6 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import { apiGet } from '@/core/api/httpClient';
 import { dateRangeQuery } from '@/core/utils/apiDate.js';
 import PortalIcon from '@/components/portal/PortalIcon.jsx';

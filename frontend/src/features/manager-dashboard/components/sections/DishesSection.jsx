@@ -4,16 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { listContainerVariants, listItemVariants } from "@/components/ui/Skeleton.jsx";
 import { ManagerModal } from "../ManagerOverlay.jsx";
-import {
-  SectionHead,
-  ContentPanel,
-  Toolbar,
-  SearchField,
-  StatusBadge,
-  Button,
-  EmptyState,
-  NotConnectedNote,
-} from "../ManagerUI.jsx";
+import { SearchField, StatusBadge, Button, EmptyState } from "../ManagerUI.jsx";
 import { DISH_CATEGORIES } from "@/shared/constants.js";
 import KpiCard from "../KpiCard.jsx";
 import { Pagination } from "@/components/ui/Pagination.jsx";

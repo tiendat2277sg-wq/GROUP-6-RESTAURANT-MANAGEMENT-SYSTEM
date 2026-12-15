@@ -1,4 +1,4 @@
-import { isLeapYear, getDaysInMonth, validateDateInput } from "../CustomDatePicker.jsx";
+import { validateDateInput } from "../CustomDatePicker.jsx";
 
 console.log("====================================================");
 console.log("   TEST SUITE: CUSTOM DATEPICKER VALIDATION MATRIX  ");

@@ -1,6 +1,6 @@
 import { getAuthToken } from "@/core/api/httpClient.js";
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import io from 'socket.io-client';
 import { apiGet } from '@/core/api/httpClient';
 import KitchenColumn from './KitchenColumn';

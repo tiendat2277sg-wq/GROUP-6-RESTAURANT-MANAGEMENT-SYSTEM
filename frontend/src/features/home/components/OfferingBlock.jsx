@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import OutlineButton from '@/components/common/OutlineButton';
 import { useScrollReveal } from '@/hooks/useScrollReveal';
 
 function OfferingBlock({

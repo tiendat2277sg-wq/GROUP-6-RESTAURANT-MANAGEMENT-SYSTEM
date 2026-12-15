@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from "react";
 export default function TableStatusCard({ table, status, isSelected, onClick, isSuitable, guestCount, isLocked, requiredTier }) {
   const { translateLabel } = useLanguage();
   const { table_id, table_number, display_label, capacity, area_name } = table;

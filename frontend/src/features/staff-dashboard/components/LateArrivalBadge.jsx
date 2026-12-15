@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
 import { useGracePeriod } from '../hooks/useGracePeriod';
 
 export default function LateArrivalBadge({ reservationStartAt, status }) {

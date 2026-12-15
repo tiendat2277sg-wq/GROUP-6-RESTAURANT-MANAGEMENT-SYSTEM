@@ -58,6 +58,8 @@ import cronRoutes from './routes/cron.js';
 import {cloudStorage, serveUpload} from './storage.js';
 import {missingCloudSettings} from './cloud-environment.js';
 app.use('/api/cron', cronRoutes);
+import lazyMaintenance from './middleware/lazyMaintenance.js';
+app.use('/api', lazyMaintenance);
 app.use('/api', async (_req,res,next)=>{
   if (cloudStorage) {
     const missing=missingCloudSettings();

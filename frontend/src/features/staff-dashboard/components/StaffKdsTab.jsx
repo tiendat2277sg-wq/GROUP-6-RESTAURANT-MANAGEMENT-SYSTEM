@@ -12,7 +12,7 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
  * Backend: GET /api/kitchen/queue, PATCH /api/kitchen/tickets/:id/status
  */
 import { useCallback, useEffect, useState, useRef } from "react";
-import { SectionHead, Button, EmptyState } from "./StaffUI.jsx";
+import { SectionHead, Button } from "./StaffUI.jsx";
 import { useSocket } from "@/core/socket/SocketContext.jsx";
 import { fetchKdsReadyQueue, fetchKdsDelayedItems, updateKitchenTicketFSM, fetchKitchenQueueFSM } from "../services/staffApi.js";
 import { groupKdsTickets, countKdsOrders, kdsSendDeadline, fmtKdsTime, shouldAutoSend } from "../utils/kdsHelpers.js";

@@ -4,7 +4,6 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSocket } from '@/core/socket/SocketContext.jsx';
 import PaymentFailed from './PaymentFailed';
-import checkoutBg from '@/assets/images/checkout/4.jpeg';
 import '../../reservations/styles/ReservationDetails.css';
 
 function formatVND(val) {
@@ -145,7 +144,7 @@ export default function CheckoutQR({
             >
               {/* Header */}
               <div className="text-center mb-4">
-                <span className="text-[10px] font-bold text-[#ffd064] uppercase tracking-[1.5px] mb-1 block">{translateLabel("PAYMENT DEPOSIT")}</span>
+                <span className="text-[10px] font-bold text-[#ffd064] uppercase tracking-[1.5px] mb-1 block">{translateLabel(sessionOrders.length > 0 ? "BILL PAYMENT" : "PAYMENT DEPOSIT")}</span>
                 <h2 className="rzv-serif text-2xl font-semibold text-white mb-1.5">{translateLabel("Pay with payOS")}</h2>
                 <p className="text-xs text-white/60">
                   {translateLabel("Transfer the exact amount. Payment is detected automatically.")}

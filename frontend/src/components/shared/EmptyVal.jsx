@@ -1,4 +1,3 @@
-import React from 'react';
 
 export default function EmptyVal({ val, fallback = "Require Update" }) {
   if (val == null || val === "" || val === "—" || val === "---") {

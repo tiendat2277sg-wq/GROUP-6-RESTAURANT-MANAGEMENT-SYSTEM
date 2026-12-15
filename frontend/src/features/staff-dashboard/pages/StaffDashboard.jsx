@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import StaffReportTab from "../components/StaffReportTab.jsx";
 import StaffLayout from "../components/StaffLayout.jsx";

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { SHAPES, getChairPositions } from '../../config/floorPlanConfig';

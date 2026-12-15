@@ -1,4 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
+import { fmtTakeoutPrice } from '@/features/content/utils/takeoutPrice.js';
 const bentoBoxes = [
   {
     title: 'SUSHI SELECTION',
@@ -58,7 +59,6 @@ const coldDishes = [
   { title: 'WAGYU TATAKI WITH PONZU (2OZ)', price: '80' },
 ];
 
-const fmtUsd = (v) => (/^\d+(\.\d+)?$/.test(String(v).trim()) ? `$${String(v).trim()}` : v);
 
 function MenuItem({ title, description, price, simple = false }) {
   const { translateLabel } = useLanguage();
@@ -66,7 +66,7 @@ function MenuItem({ title, description, price, simple = false }) {
     return (
       <div className="takeout-menu__item takeout-menu__item--simple">
         <p className="takeout-menu__item-title">{translateLabel(title)}</p>
-        <div className="takeout-menu__item-price">{fmtUsd(price)}</div>
+        <div className="takeout-menu__item-price">{fmtTakeoutPrice(price)}</div>
       </div>
     );
   }
@@ -77,7 +77,7 @@ function MenuItem({ title, description, price, simple = false }) {
         <p className="takeout-menu__item-title">{translateLabel(title)}</p>
         {description ? <p className="takeout-menu__item-description">{translateLabel(description)}</p> : null}
       </div>
-      <div className="takeout-menu__item-price">{fmtUsd(price)}</div>
+      <div className="takeout-menu__item-price">{fmtTakeoutPrice(price)}</div>
     </div>
   );
 }
@@ -113,7 +113,7 @@ function TakeOutMenu() {
             <p className="takeout-menu__item-description">
               {translateLabel("SASHIMI SALAD, ASSORTED SUSHI, BLACK COD WITH MISO, TENDERLOIN ANTICUCHO & MISO SOUP")}
             </p>
-            <div className="takeout-menu__item-price">$59</div>
+            <div className="takeout-menu__item-price">{fmtTakeoutPrice("59")}</div>
           </div>
         </div>
 
@@ -146,7 +146,7 @@ function TakeOutMenu() {
           <MenuItem
             title={translateLabel("TACO BOX")}
             description={translateLabel("Build your own: includes 6 taco shells and a choice of up to three proteins")}
-            price="$60"
+            price="60"
           />
           <p className="takeout-menu__section-note takeout-menu__section-note--small">
             {translateLabel("(1 PROTEIN PAIR PAIR OF TACOS)")}
@@ -155,7 +155,7 @@ function TakeOutMenu() {
             {translateLabel("TUNA | SALMON | YELLOWTAIL | LOBSTER* | WAGYU*")}
           </p>
           <p className="takeout-menu__section-note takeout-menu__section-note--small">
-            {translateLabel("*ADDITIONAL CHARGES APPLY FOR LOBSTER ($3.00 PER TACO) AND WAGYU ($12.00 PER TACO)")}
+            {translateLabel("*ADDITIONAL CHARGES APPLY FOR LOBSTER (75.000 VND PER TACO) AND WAGYU (300.000 VND PER TACO)")}
           </p>
         </div>
 

@@ -40,7 +40,22 @@ export default defineConfig({
   build: {
     outDir: process.env.PHURAI_VERCEL_BUILD === 'true' ? 'dist' : '../dist',
     emptyOutDir: true,
-    cssTarget: 'chrome90'
+    cssTarget: 'chrome90',
+    rollupOptions: {
+      output: {
+        // Keep the entry chunk small: long-lived vendor code and the big translation table
+        // get their own cacheable files that the browser can load in parallel.
+        manualChunks(id) {
+          if (id.includes('core/i18n/messages.json')) return 'i18n-messages';
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom)\//.test(id)) return 'vendor-react';
+          if (/node_modules\/(framer-motion|motion|motion-dom|motion-utils)\//.test(id)) return 'vendor-motion';
+          if (/node_modules\/(gsap)\//.test(id)) return 'vendor-gsap';
+          if (/node_modules\/(socket\.io-client|engine\.io-client|socket\.io-parser)\//.test(id)) return 'vendor-socket';
+          return undefined;
+        },
+      },
+    },
   },
   define: {
     'process.env': {}

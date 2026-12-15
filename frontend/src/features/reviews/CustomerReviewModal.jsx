@@ -1,6 +1,6 @@
 import { authHeaders } from '@/core/api/httpClient.js';
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Star, CheckCircle, X } from 'lucide-react';
 

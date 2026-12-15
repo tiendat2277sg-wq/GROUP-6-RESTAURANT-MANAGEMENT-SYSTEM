@@ -97,7 +97,7 @@ export async function submitReservation(req, res, next) {
       throw policyError;
     }
 
-    const { reservationId, finalTableId } = await withTransaction(async (tx) => {
+    const { reservationId } = await withTransaction(async (tx) => {
       // ── STEP 0: Time-based table conflict check (Option B) ──────────────────
       // If a specific table was requested, ensure no overlapping confirmed booking exists.
       if (table_id) {
@@ -278,48 +278,8 @@ export async function submitReservation(req, res, next) {
       });
     }
 
-    // ── 15-Minute Payment Timeout ─────────────────────────────────────────────
-    setTimeout(async () => {
-      try {
-        // Check current status
-        const rows = await query(
-          `SELECT reservation_status FROM dbo.Reservations WHERE reservation_id = @ResId`,
-          { ResId: reservationId }
-        );
-        if (rows && rows.length > 0 && rows[0].reservation_status === RESERVATION_STATUS.PENDING_PAYMENT) {
-          // Cancel it
-          await query(
-            `UPDATE dbo.Reservations SET reservation_status = @Status, updated_at = SYSDATETIME() WHERE reservation_id = @ResId`,
-            { Status: RESERVATION_STATUS.CANCELLED, ResId: reservationId }
-          );
-
-          // Free the table
-          if (finalTableId) {
-            await query(
-              `UPDATE dbo.RestaurantTables SET table_status = N'Available', updated_at = SYSDATETIME() WHERE table_id = @Tid`,
-              { Tid: finalTableId }
-            );
-          }
-
-          // Broadcast cancellation
-          if (io) {
-            io.to('room:manager').to('room:staff').emit('reservation:updated', {
-              reservation_id: reservationId,
-              reservation_status: RESERVATION_STATUS.CANCELLED
-            });
-            if (finalTableId) {
-              io.to('room:manager').to('room:staff').emit('table:status_updated', {
-                table_id: finalTableId,
-                status: 'Available'
-              });
-            }
-          }
-          console.log(`[TIMEOUT] Reservation ${reservationId} cancelled due to unpaid timeout. Table ${finalTableId} freed.`);
-        }
-      } catch (e) {
-        console.error(`[TIMEOUT ERROR] Failed to auto-cancel reservation ${reservationId}:`, e);
-      }
-    }, 15 * 60 * 1000);
+    // Unpaid holds expire through the maintenance sweep (runExpirySweep), not an in-request timer:
+    // timers do not survive on serverless. See middleware/lazyMaintenance.js.
 
     return res.status(201).json({
       success: true,

@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
 import { motion } from 'framer-motion';
 import { XCircle, RefreshCcw } from 'lucide-react';
 

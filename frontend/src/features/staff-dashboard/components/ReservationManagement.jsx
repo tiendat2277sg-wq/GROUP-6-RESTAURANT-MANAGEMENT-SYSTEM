@@ -1,24 +1,17 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import { useStaffPortal } from "../context/StaffPortalContext.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  ReservationTableSkeleton,
-  SkeletonPresence,
-  listContainerVariants,
-  listItemVariants,
-  fadeScaleVariants,
-} from "./StaffSkeleton.jsx";
+import { ReservationTableSkeleton, SkeletonPresence, listContainerVariants, listItemVariants } from "./StaffSkeleton.jsx";
 import { useLocation } from "react-router-dom";
 import { format, isSameDay } from "date-fns";
 import DashboardDateRangePicker from "@/features/manager-dashboard/components/shared/DashboardDateRangePicker.jsx";
 import { Pagination } from "@/components/ui/Pagination.jsx";
 
 import Icon from "./StaffIcons.jsx";
-import { EmptyState, Button, SearchField } from "./StaffUI.jsx";
+import { EmptyState, Button } from "./StaffUI.jsx";
 import { StaffDrawer } from "./StaffOverlay.jsx";
-import { AlertTriangle, MapPin, CheckCircle, Clock, Save, FileText, Download, X } from "lucide-react";
+import { X } from "lucide-react";
 import ReservationStatusBadge from "@/components/shared/ReservationStatusBadge.jsx";
 import EmptyVal from "@/components/shared/EmptyVal.jsx";
 import StaffReservationDetail from "./StaffReservationDetail.jsx";
@@ -37,7 +30,7 @@ import {
   formatReservationTimeDisplay,
 } from "../utils/reservationQueueHelpers.js";
 import { useSocket } from "@/core/socket/SocketContext.jsx";
-import { FILTER_GROUPS, RESERVATION_STATUS, RESERVATION_STATUS_META, ALL_RESERVATION_STATUSES } from "@/shared/reservationStatus.js";
+import { RESERVATION_STATUS, RESERVATION_STATUS_META, ALL_RESERVATION_STATUSES } from "@/shared/reservationStatus.js";
 
 import LateArrivalBadge from "./LateArrivalBadge.jsx";
 import StaffEditReservationModal from "./StaffEditReservationModal.jsx";
