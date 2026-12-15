@@ -164,8 +164,18 @@ test('table hold and payment wait are both fixed at 15 minutes and cannot be cha
   assert.equal(shared.TABLE_HOLD_MINUTES, 15);
   assert.equal(shared.DEPOSIT_HOLD_MINUTES, 15);
   assert.match(read('../src/routes/staff.js'), /cannot be extended/);
-  assert.match(read('../src/controllers/adminSettingsController.js'), /table_hold_min'\) setting_value = String\(TABLE_HOLD_MINUTES\)/);
+  assert.match(read('../src/controllers/adminSettingsController.js'), /no_show_grace_default_min'\) setting_value = String\(TABLE_HOLD_MINUTES\)/);
   for (const f of ['../src/routes/reservations.js', '../src/controllers/customerReservationController.js']) {
     assert.doesNotMatch(read(f), /table_hold_min\) \|\| 15/, f);
   }
+});
+
+test('resetTable closes the open occupancy session and the stuck-Cleaning cleaner clears orphan sessions', () => {
+  const staff = read('../src/controllers/staffController.js');
+  assert.match(staff, /UPDATE dbo\.TableOccupancySessions[\s\S]{0,200}ManualRelease[\s\S]{0,120}table_id = \? AND released_at IS NULL/);
+  assert.match(read('../src/services/staleDataCleaner.js'), /UPDATE dbo\.TableOccupancySessions/);
+});
+
+test('reservation list returns per-status totals for the summary cards', () => {
+  assert.match(read('../src/controllers/managerReservationController.js'), /statusCounts/);
 });

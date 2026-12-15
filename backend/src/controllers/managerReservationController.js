@@ -93,6 +93,8 @@ export const getAllReservations = async (req, res) => {
     let queryParams = [];
 
     // Filter by status group or specific status
+    const condsBeforeStatus = whereConditions.length;
+    const paramsBeforeStatus = queryParams.length;
     if (status !== "all" && status) {
       if (status === "Pending") {
         whereConditions.push("r.reservation_status IN (?, ?, ?)");
@@ -114,6 +116,9 @@ export const getAllReservations = async (req, res) => {
         queryParams.push(status);
       }
     }
+
+    const statusCondCount = whereConditions.length - condsBeforeStatus;
+    const statusParamCount = queryParams.length - paramsBeforeStatus;
 
     // Filter by date range
     if (startDate && startDate !== "null") {
@@ -162,6 +167,20 @@ export const getAllReservations = async (req, res) => {
     );
     const totalCount = countRows[0]?.totalCount || 0;
     const totalPages = Math.ceil(totalCount / limitNum);
+
+    // Per-status totals for the whole filtered range (date + search, ignoring the status filter),
+    // so summary cards do not depend on which page of results is being shown.
+    const baseWhere = [...whereConditions.slice(0, condsBeforeStatus), ...whereConditions.slice(condsBeforeStatus + statusCondCount)].join(" AND ");
+    const baseParams = [...queryParams.slice(0, paramsBeforeStatus), ...queryParams.slice(paramsBeforeStatus + statusParamCount)];
+    const [statusRows] = await pool.query(
+      `SELECT r.reservation_status AS status, COUNT(DISTINCT r.reservation_id) AS n
+       FROM dbo.Reservations r
+       LEFT JOIN dbo.UserAccounts ua ON r.customer_id = ua.user_id
+       WHERE ${baseWhere}
+       GROUP BY r.reservation_status`,
+      baseParams
+    );
+    const statusCounts = Object.fromEntries(statusRows.map((row) => [row.status, Number(row.n)]));
 
     const [rows] = await pool.query(
       `SELECT
@@ -232,6 +251,7 @@ export const getAllReservations = async (req, res) => {
       reservations: rows,
       totalCount,
       totalPages,
+      statusCounts,
       currentPage: pageNum
     });
   } catch (error) {

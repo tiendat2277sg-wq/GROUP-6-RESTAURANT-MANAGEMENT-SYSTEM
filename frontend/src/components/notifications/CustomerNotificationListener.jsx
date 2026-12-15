@@ -21,10 +21,12 @@ export default function CustomerNotificationListener({ user, isAuthenticated }) 
   const { socket } = useSocket();
   const navigate = useNavigate();
 
-  // Fetch unread notifications on mount
+  const isCustomer = isCustomerUser(user);
+
+  // Fetch unread notifications once per sign-in (not on every new `user` object identity)
   useEffect(() => {
     const token = getAuthToken();
-    if (!token || !isAuthenticated || !isCustomerUser(user)) return;
+    if (!token || !isAuthenticated || !isCustomer) return;
     apiGet("/notifications?limit=10")
       .then((res) => {
         if (res?.success && res.data?.unread > 0) {
@@ -38,7 +40,7 @@ export default function CustomerNotificationListener({ user, isAuthenticated }) 
         }
       })
       .catch(() => {});
-  }, [isAuthenticated, user, navigate]);
+  }, [isAuthenticated, isCustomer, navigate]);
 
   useEffect(() => {
     const token = getAuthToken();

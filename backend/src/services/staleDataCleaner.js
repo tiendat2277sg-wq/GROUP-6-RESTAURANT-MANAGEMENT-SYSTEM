@@ -34,14 +34,17 @@ export async function releaseStuckCleaningTables() {
     `SELECT t.table_id
        FROM dbo.RestaurantTables t
       WHERE t.table_status = N'Cleaning'
-        AND t.updated_at < DATEADD(minute, -${STUCK_CLEANING_MINUTES}, SYSDATETIME())
-        AND NOT EXISTS (
-          SELECT 1 FROM dbo.TableOccupancySessions s
-           WHERE s.table_id = t.table_id AND s.released_at IS NULL
-        )`
+        AND t.updated_at < DATEADD(minute, -${STUCK_CLEANING_MINUTES}, SYSDATETIME())`
   );
   if (!rows?.length) return 0;
   const ids = rows.map((r) => Number(r.table_id)).filter(Number.isFinite);
+  if (!ids.length) return 0;
+  // A table that has been "Cleaning" for an hour cannot still be in use: close any orphaned open session.
+  await pool.query(
+    `UPDATE dbo.TableOccupancySessions
+        SET released_at = SYSDATETIME(), release_trigger = N'ManualRelease', updated_at = SYSDATETIME()
+      WHERE released_at IS NULL AND table_id IN (${ids.join(",")})`
+  );
   await pool.query(
     `UPDATE dbo.RestaurantTables SET table_status = N'Available', updated_at = SYSDATETIME()
       WHERE table_id IN (${ids.join(",")}) AND table_status = N'Cleaning'`

@@ -700,12 +700,12 @@ export default function SystemSettings() {
                 {/* No Show Grace Default Min Stepper */}
                 <AppleNumberStepper
                   label={translateLabel("No Show Grace Period")}
-                  value={getValue('no_show_grace_default_min', '15')}
-                  onChange={(val) => handleChange('no_show_grace_default_min', val)}
-                  min={5}
-                  max={60}
+                  value={15}
+                  onChange={() => {}}
+                  min={15}
+                  max={15}
                   suffix="min"
-                  description={translateLabel("Grace period in minutes before auto-marking reservation as No-Show.")}
+                  description={translateLabel("Grace period in minutes before auto-marking reservation as No-Show. Fixed at 15 minutes.")}
                 />
 
                 {/* Cleaning Buffer Min Stepper */}

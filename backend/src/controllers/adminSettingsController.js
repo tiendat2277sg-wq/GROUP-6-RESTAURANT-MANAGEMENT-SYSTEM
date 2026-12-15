@@ -34,7 +34,7 @@ export const updateSettings = async (req, res) => {
         try {
             for (let { setting_key, setting_value } of settings) {
                 // The table hold time is fixed; whatever the client sends is ignored.
-                if (setting_key === 'table_hold_min') setting_value = String(TABLE_HOLD_MINUTES);
+                if (setting_key === 'table_hold_min' || setting_key === 'no_show_grace_default_min') setting_value = String(TABLE_HOLD_MINUTES);
                 await transaction.request()
                     .input('key', setting_key)
                     .input('value', setting_value)
