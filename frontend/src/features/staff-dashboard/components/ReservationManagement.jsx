@@ -364,6 +364,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
+  const [statusCounts, setStatusCounts] = useState(null);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [confirmDialog, setConfirmDialog] = useState(null);
@@ -475,6 +476,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
       setQueue(res.data || []);
       setTotalCount(res.totalCount || 0);
       setTotalPages(res.totalPages || 1);
+      setStatusCounts(res.statusCounts || null);
     } catch {
       toast("Failed to load reservations.", "error");
     } finally {
@@ -667,17 +669,20 @@ function ReservationManagement({ user, toast, refreshKey }) {
     return sorted;
   }, [dateScopedQueue]);
 
+  // Summary cards use server-side totals for the whole range; fall back to the visible page.
   const kpiConfirmed = useMemo(
-    () => dateScopedQueue.filter((r) => r.reservation_status === "Await Check-in" || r.reservation_status === "Confirmed").length,
-    [dateScopedQueue]
+    () => statusCounts
+      ? (statusCounts["Await Check-in"] || 0) + (statusCounts["Confirmed"] || 0)
+      : dateScopedQueue.filter((r) => r.reservation_status === "Await Check-in" || r.reservation_status === "Confirmed").length,
+    [dateScopedQueue, statusCounts]
   );
   const kpiDining = useMemo(
-    () => dateScopedQueue.filter((r) => r.reservation_status === "Dining").length,
-    [dateScopedQueue]
+    () => statusCounts ? (statusCounts["Dining"] || 0) : dateScopedQueue.filter((r) => r.reservation_status === "Dining").length,
+    [dateScopedQueue, statusCounts]
   );
   const kpiCompleted = useMemo(
-    () => dateScopedQueue.filter((r) => r.reservation_status === "Completed").length,
-    [dateScopedQueue]
+    () => statusCounts ? (statusCounts["Completed"] || 0) : dateScopedQueue.filter((r) => r.reservation_status === "Completed").length,
+    [dateScopedQueue, statusCounts]
   );
 
   const handleCheckIn = useCallback(async () => {

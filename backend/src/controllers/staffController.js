@@ -998,6 +998,17 @@ export async function resetTable(req, res) {
       [tableId]
     );
 
+    // Close the table's open occupancy session; otherwise the table can never be released
+    // automatically (the stuck-Cleaning cleaner waits for open sessions to be closed).
+    await connection.query(
+      `UPDATE dbo.TableOccupancySessions
+       SET released_at = SYSDATETIME(),
+           release_trigger = N'ManualRelease',
+           updated_at = SYSDATETIME()
+       WHERE table_id = ? AND released_at IS NULL;`,
+      [tableId]
+    );
+
     await connection.query(
       `UPDATE dbo.RestaurantTables
        SET table_status = N'Cleaning',

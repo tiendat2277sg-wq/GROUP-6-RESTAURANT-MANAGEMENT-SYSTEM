@@ -151,6 +151,7 @@ export async function fetchTodayReservations(userId, params = {}) {
         current_shift: res.current_shift,
         totalCount: res.totalCount,
         totalPages: res.totalPages,
+        statusCounts: res.statusCounts,
         currentPage: res.currentPage
       };
     }

@@ -1152,6 +1152,7 @@
     "days": "ngày",
     "Minutes a reserved table is held after scheduled arrival. Fixed at 15 minutes.": "Số phút giữ bàn đã đặt sau giờ hẹn. Cố định 15 phút.",
     "Omakase seating takes about 2 hours 30 minutes (estimate, not a time limit).": "Bữa Omakase thường kéo dài khoảng 2 giờ 30 phút (chỉ là ước tính, không giới hạn thời gian).",
+    "Grace period in minutes before auto-marking reservation as No-Show. Fixed at 15 minutes.": "Số phút chờ trước khi tự động đánh dấu khách không đến. Cố định 15 phút.",
     "ERT": "Dự kiến trả bàn",
     "In since": "Vào lúc",
     "Stage": "Giai đoạn",
