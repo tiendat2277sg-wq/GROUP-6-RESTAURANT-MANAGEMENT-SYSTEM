@@ -135,3 +135,10 @@ test('unpaid-hold expiry no longer relies on an in-request setTimeout', () => {
   assert.doesNotMatch(read('../src/controllers/customer.controller.js'), /setTimeout\(/);
   assert.match(read('../src/index.js'), /app\.use\('\/api', lazyMaintenance\)/);
 });
+
+test('every table-view active_order lookup ignores orders of closed QR sessions', () => {
+  for (const f of ['../src/controllers/tableController.js', '../src/controllers/staffController.js', '../src/routes/staff.js']) {
+    const src = read(f);
+    assert.match(src, /qs\.session_status IN \(N'Active', N'Pending'\)/, f);
+  }
+});

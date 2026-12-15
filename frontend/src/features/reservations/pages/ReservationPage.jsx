@@ -657,7 +657,7 @@ function ReservationPage({
   }, [clearAllDraftSession, transitionTo]);
 
   return (
-    <div className="rd-page">
+    <div className={`rd-page${step === "payment" ? " rd-page--pay" : ""}`}>
       {/* Summary background overlay — fades in after header reaches center */}
       <div className={`rd-summary-bg-overlay ${showSummaryBg ? 'rd-summary-bg-overlay--visible' : ''}`} />
       <button className="rd-home-btn" onClick={handleReturnHome} aria-label={translateLabel("Go to Home")}>
