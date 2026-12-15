@@ -11,8 +11,10 @@ export async function submitReview(req, res) {
     }
     const overall = Math.round(ratings.reduce((sum, value) => sum + value, 0) / 3);
     const [[review]] = await pool.query(
-      `INSERT INTO dbo.CustomerReviews (customer_id,reservation_id,order_id,food_rating,service_rating,ambiance_rating,comment,is_visible)
-       OUTPUT INSERTED.review_id VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      `DECLARE @reviewOut TABLE (review_id int);
+       INSERT INTO dbo.CustomerReviews (customer_id,reservation_id,order_id,food_rating,service_rating,ambiance_rating,comment,is_visible)
+       OUTPUT INSERTED.review_id INTO @reviewOut VALUES (?, ?, ?, ?, ?, ?, ?, 1);
+       SELECT review_id FROM @reviewOut;`,
       [customer_id, reservation_id, orderId, ...ratings, comment || null]
     );
     const reviewId = review.review_id;

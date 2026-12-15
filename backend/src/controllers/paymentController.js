@@ -690,10 +690,12 @@ export const requestCashOnDelivery = async (req, res) => {
     const billed = await pool.request()
       .input('orderId', sql.Int, orderId)
       .query(`
+        DECLARE @billedOut TABLE (order_id int);
         UPDATE dbo.Orders 
         SET order_status = 'Billed' 
-        OUTPUT inserted.order_id
-        WHERE order_id = @orderId AND order_status NOT IN ('Paid','Cancelled')
+        OUTPUT inserted.order_id INTO @billedOut
+        WHERE order_id = @orderId AND order_status NOT IN ('Paid','Cancelled');
+        SELECT order_id FROM @billedOut;
       `);
 
     if (!billed.recordset.length) return res.status(409).json({message:"Order is closed."});

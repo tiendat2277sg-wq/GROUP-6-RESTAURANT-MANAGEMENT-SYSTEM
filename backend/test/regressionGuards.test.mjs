@@ -98,3 +98,30 @@ test('reservation timeout can see the table it must free, and email.js has a db 
   assert.match(read('../src/email.js'), /import pool from "\.\/db\.js"/);
   assert.doesNotMatch(read('../src/controllers/managerReservationController.js'), /resolveShift\(/);
 });
+
+// Whole-backend version of the guard above: dbo.Orders has an enabled trigger in production, so no statement
+// that writes to Orders may use OUTPUT without INTO (case-insensitive, any file).
+test('no INSERT/UPDATE on dbo.Orders anywhere uses a bare OUTPUT', () => {
+  const root = new URL('../src/', import.meta.url);
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? (e.name === 'node_modules' ? [] : walk(new URL(`${e.name}/`, dir)))
+      : /\.(m?js)$/.test(e.name) ? [new URL(e.name, dir)] : []);
+  const bad = [];
+  for (const file of walk(root)) {
+    if (/test-|\.test\./.test(file.pathname)) continue;
+    const src = fs.readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/(?:INSERT\s+INTO|UPDATE)\s+dbo\.Orders\b[\s\S]{0,900}?(?=`|;|\bSELECT\b)/gi)) {
+      const out = m[0].match(/OUTPUT\s+(?:INSERTED|DELETED)\.[^\n]*/i);
+      if (out && !/\bINTO\b/i.test(out[0])) bad.push(`${file.pathname.split('/src/')[1]}: ${out[0].trim()}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('table stage and release labels are translated before display', () => {
+  const stage = read('../../frontend/src/components/common/TableStageIndicator.jsx');
+  assert.match(stage, /translateLabel\(table\.course_stage\)/);
+  assert.match(stage, /translateLabel\(detail\)/);
+  const rel = read('../../frontend/src/components/common/TableReleaseIndicator.jsx');
+  assert.doesNotMatch(rel, /\{sourceLabel\}<\/span>/, 'source label must go through translateLabel');
+});

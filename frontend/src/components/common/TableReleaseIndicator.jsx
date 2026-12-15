@@ -56,8 +56,8 @@ export default function TableReleaseIndicator({ table, now = new Date() }) {
     const checkInTime = formatTime(table?.next_reservation_start_at);
     return (
       <div className="table-release table-release--reserved" title={translateLabel("Reserved but not checked in yet")}>
-        <span className="table-release__source">{sourceLabel}</span>
-        <span className="table-release__main">{checkInTime ? `Due ${checkInTime}` : "No check-in time"}</span>
+        <span className="table-release__source">{sourceLabel ? translateLabel(sourceLabel) : null}</span>
+        <span className="table-release__main">{checkInTime ? `${translateLabel("Due")} ${checkInTime}` : translateLabel("No check-in time")}</span>
       </div>
     );
   }
@@ -71,7 +71,7 @@ export default function TableReleaseIndicator({ table, now = new Date() }) {
   if (!releaseAt) {
     return (
       <div className="table-release table-release--unknown" title="No open TableOccupancySessions estimate found">
-        <span className="table-release__source">{sourceLabel}</span>
+        <span className="table-release__source">{sourceLabel ? translateLabel(sourceLabel) : null}</span>
         <span className="table-release__main">{translateLabel("ERT not set")}</span>
       </div>
     );
@@ -87,8 +87,8 @@ export default function TableReleaseIndicator({ table, now = new Date() }) {
   const tone = isOverdue ? "overdue" : isApproaching ? "risk" : "ok";
   const releaseTime = formatTime(releaseAt);
   const relative = isOverdue
-    ? `${formatDuration(Math.abs(minutesRemaining))} overdue`
-    : `${formatDuration(minutesRemaining)} left`;
+    ? `${formatDuration(Math.abs(minutesRemaining))} ${translateLabel("overdue")}`
+    : `${formatDuration(minutesRemaining)} ${translateLabel("left")}`;
   const title = [
     sourceLabel,
     checkInAt ? `occupied since ${checkInAt}` : null,
@@ -97,7 +97,7 @@ export default function TableReleaseIndicator({ table, now = new Date() }) {
 
   return (
     <div className={`table-release table-release--${tone}`} title={title}>
-      <span className="table-release__source">{sourceLabel}</span>
+      <span className="table-release__source">{sourceLabel ? translateLabel(sourceLabel) : null}</span>
       <span className="table-release__main">
         {translateLabel("ERT")} {releaseTime} - {relative}
       </span>

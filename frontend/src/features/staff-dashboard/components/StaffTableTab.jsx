@@ -849,7 +849,7 @@ function TableManagementTableModal() {
                 <span>{translateLabel("Area")}</span>
                 <input
                   className="sfx-input"
-                  value={table.area_name}
+                  value={translateLabel(table.area_name || '')}
                   disabled
                 />
               </label>
@@ -1177,8 +1177,8 @@ function TableManagementReservationModal() {
                 <option value="">{translateLabel("Select a table…")}</option>
                 {options.map((table) => (
                   <option key={table.table_id} value={String(table.table_id)}>
-                    {table.table_number} · {table.area_name} ({table.capacity} {translateLabel("seats)")}
-                    {!table.fitsParty ? " — tight fit" : ""}
+                    {table.table_number} · {translateLabel(table.area_name || "")} ({table.capacity} {translateLabel("seats)")}
+                    {!table.fitsParty ? ` — ${translateLabel("tight fit")}` : ""}
                   </option>
                 ))}
               </select>
