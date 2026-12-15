@@ -314,6 +314,14 @@ export async function listStaffTables(_req, res) {
          FROM dbo.Orders AS o
          WHERE o.table_id = t.table_id
            AND o.order_status NOT IN (N'Paid', N'Cancelled')
+           AND (
+                        o.qr_session_id IS NULL
+                        OR EXISTS (
+                          SELECT 1 FROM dbo.QROrderSessions AS qs
+                          WHERE qs.qr_session_id = o.qr_session_id
+                            AND qs.session_status IN (N'Active', N'Pending')
+                        )
+                      )
          ORDER BY o.updated_at DESC, o.created_at DESC
        ) AS active_order
        OUTER APPLY (
@@ -1271,6 +1279,14 @@ async function fetchActiveTableOrderStage(executor, tableId) {
        FROM dbo.Orders AS o
        WHERE o.table_id = t.table_id
          AND o.order_status NOT IN (N'Paid', N'Cancelled')
+         AND (
+                      o.qr_session_id IS NULL
+                      OR EXISTS (
+                        SELECT 1 FROM dbo.QROrderSessions AS qs
+                        WHERE qs.qr_session_id = o.qr_session_id
+                          AND qs.session_status IN (N'Active', N'Pending')
+                      )
+                    )
        ORDER BY o.updated_at DESC, o.created_at DESC
      ) AS o
      OUTER APPLY (

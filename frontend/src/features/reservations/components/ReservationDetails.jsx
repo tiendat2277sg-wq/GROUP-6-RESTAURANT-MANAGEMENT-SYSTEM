@@ -1195,7 +1195,18 @@ export default function ReservationDetails({
           <label>{translateLabel("GUESTS")}</label>
           <div className={`rd-guest-stepper ${errors.guests ? 'rd-guest-stepper--error' : ''}`}>
             <button type="button" onClick={() => adjustGuests(-1)} aria-label={translateLabel("Decrease guests")}>-</button>
-            <input type="text" value={form.guests} readOnly />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={form.guests}
+              aria-label={translateLabel("GUESTS")}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                const next = digits === '' ? '' : Math.max(1, Number(digits));
+                setForm((prev) => ({ ...prev, guests: next }));
+                if (onUpdateForm) onUpdateForm('guests', next);
+              }}
+            />
             <button type="button" onClick={() => adjustGuests(1)} aria-label={translateLabel("Increase guests")}>+</button>
           </div>
           {errors.guests && <p className="rd-error-message">{errors.guests}</p>}
