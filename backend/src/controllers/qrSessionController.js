@@ -1,4 +1,5 @@
 import { consumePromoCode } from '../services/reservationPromoQuota.js';
+import { getServiceChargePercent, computeBillTotals } from '../services/billTotals.js';
 import pool from "../db.js";
 import { CHECK_IN_EARLY_MINUTES } from "../constants/reservationStatus.js";
 import { assertItemsAllowedForTables, isOmakaseAreaName, PolicyError, sendPolicyError } from "../utils/areaDishPolicy.js";
@@ -718,6 +719,28 @@ export async function getQrSessionHistory(req, res) {
 }
 
 /**
+ * After items are cancelled or their quantity changes, recompute the cleaning fee + VAT (service_charge) and the total
+ * from the new subtotal. Leaving service_charge untouched made the bill show the old fee on a smaller subtotal.
+ */
+async function recalcOrderChargesAndTotal(conn, orderId) {
+  const [rows] = await conn.query(
+    `SELECT subtotal, discount_amount FROM dbo.Orders WHERE order_id = ?`,
+    [orderId]
+  );
+  const row = rows?.[0];
+  if (!row) return;
+  const totals = computeBillTotals(
+    Number(row.subtotal || 0),
+    await getServiceChargePercent(conn),
+    Number(row.discount_amount || 0)
+  );
+  await conn.query(
+    `UPDATE dbo.Orders SET service_charge = ?, total_amount = ? WHERE order_id = ?`,
+    [totals.service_charge, totals.total_amount, orderId]
+  );
+}
+
+/**
  * DELETE /api/public/qr-order/items/:itemId
  * Cancel a pending order item and strictly recalculate the invoice totals.
  */
@@ -772,12 +795,7 @@ export async function cancelOrderItem(req, res) {
       [item.order_id, item.order_id]
     );
 
-    await conn.query(
-      `UPDATE dbo.Orders
-       SET total_amount = subtotal - ISNULL(discount_amount, 0) + ISNULL(service_charge, 0)
-       WHERE order_id = ?`,
-      [item.order_id]
-    );
+    await recalcOrderChargesAndTotal(conn, item.order_id);
 
     await conn.commit();
 
@@ -850,12 +868,7 @@ export async function updateOrderItemQuantity(req, res) {
       [item.order_id, item.order_id]
     );
 
-    await conn.query(
-      `UPDATE dbo.Orders
-       SET total_amount = subtotal - ISNULL(discount_amount, 0) + ISNULL(service_charge, 0)
-       WHERE order_id = ?`,
-      [item.order_id]
-    );
+    await recalcOrderChargesAndTotal(conn, item.order_id);
 
     await conn.commit();
 

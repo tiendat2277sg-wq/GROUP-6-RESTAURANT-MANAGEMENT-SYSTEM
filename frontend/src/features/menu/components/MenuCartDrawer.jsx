@@ -145,7 +145,7 @@ function MenuCartDrawer() {
           </div>
         </div>
       ),
-      { duration: Infinity, style: { minWidth: '300px' } }
+      { duration: Infinity, style: { minWidth: '300px', background: '#ffffff', color: '#111827' } }
     );
   };
 

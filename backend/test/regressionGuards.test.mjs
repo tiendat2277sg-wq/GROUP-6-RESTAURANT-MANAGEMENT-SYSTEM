@@ -70,3 +70,31 @@ test('item counts are translated as a whole word, never "Món" + "s"', () => {
 test('protected pages send guests to the sign-in form, not the bare home page', () => {
   assert.match(read('../../frontend/src/features/auth/components/RequireRole.jsx'), /Navigate to="\/login"/);
 });
+
+test('cancelling or changing an item recomputes service_charge, not just subtotal', () => {
+  const src = read('../src/controllers/qrSessionController.js');
+  assert.match(src, /async function recalcOrderChargesAndTotal/);
+  assert.equal((src.match(/await recalcOrderChargesAndTotal\(conn, item\.order_id\)/g) || []).length, 2);
+});
+
+test('"Sake nigiri" is matched as salmon nigiri before the sake-drink rule', () => {
+  const src = read('../../frontend/src/features/menu/data/menuAssets.js');
+  assert.ok(src.indexOf("includes('sake nigiri')") > -1 && src.indexOf("includes('sake nigiri')") < src.indexOf("includes('sake')"));
+});
+
+test('cancel-confirm toast has a light background so its dark text is readable', () => {
+  assert.match(read('../../frontend/src/features/menu/components/MenuCartDrawer.jsx'), /minWidth: '300px', background: '#ffffff'/);
+});
+
+test('table reset response only uses variables that exist', () => {
+  const src = read('../src/controllers/staffController.js');
+  const start = src.indexOf('export async function resetTable');
+  const body = src.slice(start, src.indexOf('export async function markTableClean'));
+  assert.doesNotMatch(body, /releasedTableIds/, 'resetTable referenced an undefined releasedTableIds (HTTP 500 after commit)');
+});
+
+test('reservation timeout can see the table it must free, and email.js has a db pool', () => {
+  assert.match(read('../src/controllers/customer.controller.js'), /const \{ reservationId, finalTableId \} = await withTransaction/);
+  assert.match(read('../src/email.js'), /import pool from "\.\/db\.js"/);
+  assert.doesNotMatch(read('../src/controllers/managerReservationController.js'), /resolveShift\(/);
+});

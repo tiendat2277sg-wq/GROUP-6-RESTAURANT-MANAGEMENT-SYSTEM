@@ -1010,7 +1010,7 @@ export async function resetTable(req, res) {
 
     return jsonOk(res, {
       table_id: table.table_id,
-      table_ids: releasedTableIds,
+      table_ids: [Number(table.table_id)],
       table_number: table.table_number,
       table_status: "Cleaning",
     });

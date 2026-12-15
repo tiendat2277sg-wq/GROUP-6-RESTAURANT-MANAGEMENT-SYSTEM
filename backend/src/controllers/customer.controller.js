@@ -97,7 +97,7 @@ export async function submitReservation(req, res, next) {
       throw policyError;
     }
 
-    const { reservationId } = await withTransaction(async (tx) => {
+    const { reservationId, finalTableId } = await withTransaction(async (tx) => {
       // ── STEP 0: Time-based table conflict check (Option B) ──────────────────
       // If a specific table was requested, ensure no overlapping confirmed booking exists.
       if (table_id) {
