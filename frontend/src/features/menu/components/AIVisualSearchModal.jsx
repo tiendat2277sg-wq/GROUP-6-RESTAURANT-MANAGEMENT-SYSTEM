@@ -6,8 +6,29 @@ import { formatVND } from '@/core/utils/formatCurrency.js';
 import OutlineButton from '@/components/common/OutlineButton.jsx';
 import '../styles/liquidGlass.css';
 
+const MAX_UPLOAD_EDGE = 1024;
+
+function downscaleImage(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, MAX_UPLOAD_EDGE / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
 export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], onPreviewImage, canAddToCart = false, isDineInOnly = () => false, onAddToCart }) {
-  const { translateLabel } = useLanguage();
+  const { translateLabel, language } = useLanguage();
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -51,7 +72,10 @@ export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], 
     const reader = new FileReader();
     reader.onload = () => {
       setPreviewUrl(reader.result);
-      runVisualSearch(reader.result, file.type);
+      // Downscale before upload: smaller payload, faster AI response.
+      downscaleImage(reader.result)
+        .then((small) => runVisualSearch(small, 'image/jpeg'))
+        .catch(() => runVisualSearch(reader.result, file.type));
     };
     reader.readAsDataURL(file);
   };
@@ -83,6 +107,7 @@ export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], 
         bodyData = payload;
       }
 
+      bodyData.language = language === 'en' ? 'en' : 'vi';
       bodyData.clientMenuList = menuDishes.map(d => ({
         id: d.id || d.dish_id,
         name: d.name || d.dish_name,
@@ -94,10 +119,11 @@ export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], 
       const res = await fetch('/api/ai/visual-search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyData)
+        body: JSON.stringify(bodyData),
+        signal: AbortSignal.timeout(60000)
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (json.success && json.data) {
         setAiResponse(json.data);
       } else {
@@ -105,7 +131,11 @@ export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], 
       }
     } catch (err) {
       console.error('Visual Search Error:', err);
-      setErrorMessage(err.message || 'Failed to connect to AI Visual Search. Please try again.');
+      setErrorMessage(
+        err?.name === 'TimeoutError' || err?.name === 'AbortError'
+          ? (language === 'en' ? 'The AI took too long to respond. Please try again.' : 'AI phản hồi quá lâu. Vui lòng thử lại.')
+          : (err.message || 'Failed to connect to AI Visual Search. Please try again.')
+      );
     } finally {
       setIsScanning(false);
     }
@@ -133,6 +163,11 @@ export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], 
   };
 
   const displayDishes = getDisplayDishes();
+  // True only when the AI actually matched dishes that exist in the menu we hold.
+  const hasRealMatch = Boolean(aiResponse?.isFood)
+    && Array.isArray(aiResponse?.matchedDishIds)
+    && menuDishes.some((d) => aiResponse.matchedDishIds.some((id) => String(id) === String(d.id || d.dish_id)));
+  const isVi = language !== 'en';
 
   return createPortal(
     <div
@@ -277,7 +312,9 @@ export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], 
 
               {/* Matched / Recommended Dish Cards */}
               <h3 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#342716', marginBottom: '12px', textTransform: 'uppercase' }}>
-                {aiResponse.isFood ? 'Recommended Dishes for You:' : 'FUKU Top Signature Recommendations:'}
+                {hasRealMatch
+                  ? (isVi ? 'Món phù hợp với bạn:' : 'Recommended Dishes for You:')
+                  : (isVi ? 'Không tìm thấy món giống, đây là gợi ý nổi bật của FUKU:' : 'No close match found. FUKU signature suggestions:')}
               </h3>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -305,9 +342,11 @@ export default function AIVisualSearchModal({ isOpen, onClose, menuDishes = [], 
                           <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '600', color: 'var(--menu-gold, #9b845e)', textTransform: 'uppercase', letterSpacing: '1.5px' }}>
                             {translateLabel(dish.name || dish.dish_name)}
                           </h4>
-                          <span className="liquid-score-badge" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
-                            {score}{translateLabel("% Match")}
-                          </span>
+                          {hasRealMatch ? (
+                            <span className="liquid-score-badge" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
+                              {score}{translateLabel("% Match")}
+                            </span>
+                          ) : null}
                         </div>
 
                         {reason && (

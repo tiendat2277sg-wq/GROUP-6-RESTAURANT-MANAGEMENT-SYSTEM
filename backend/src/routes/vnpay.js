@@ -5,6 +5,7 @@ import { getRawPool } from '../db.js';
 import { resolveUserId } from '../middleware/authMiddleware.js';
 import { requireOrderAccess } from '../middleware/orderAccess.js';
 import { processBankTransfer } from '../controllers/paymentController.js';
+import { readOrderPaymentBalance } from '../services/orderPaymentBalance.js';
 import { VNPAY_URL, vnpayConfigured, encodedParameters, signVnpay, verifyVnpay, vnpayDate, ensureVnpaySchema } from '../services/vnpay.js';
 
 const router = express.Router();
@@ -27,10 +28,9 @@ router.post('/create_vnpay_url', resolveUserId, (req, _res, next) => {
   const expires = new Date(now.getTime()+15*60*1000);
   const reference = 'DH'+order.order_id+'X'+randomBytes(8).toString('hex');
   const pool = await getRawPool();
-  const current = (await pool.request().input('id',sql.Int,order.order_id)
-    .query('SELECT total_amount,amount_paid FROM dbo.Orders WHERE order_id=@id')).recordset[0];
+  const current = await readOrderPaymentBalance(pool,order.order_id);
   // VND payments must be whole dong, matching the displayed invoice amount.
-  const amount = Math.round(Number(current.total_amount)-Number(current.amount_paid));
+  const amount = Math.round(current?.outstanding);
   if (!Number.isFinite(amount) || amount<=0) return res.status(409).json({message:'No outstanding balance.'});
   await pool.request().input('ref',sql.VarChar(64),reference).input('order',sql.Int,order.order_id)
     .input('amount',sql.Decimal(12,2),amount).input('expires',sql.DateTime2,expires)
@@ -58,23 +58,24 @@ router.get('/vnpay_ipn', async (req, res) => {
   await ensureVnpaySchema();
   const pool=await getRawPool();
   const row=(await pool.request().input('ref',sql.VarChar(64),q.vnp_TxnRef)
-    .query(`SELECT a.*,o.order_status,o.total_amount,o.amount_paid
-      FROM dbo.VnpayPaymentAttempts a JOIN dbo.Orders o ON o.order_id=a.order_id WHERE a.txn_ref=@ref`)).recordset[0];
+    .query('SELECT * FROM dbo.VnpayPaymentAttempts WHERE txn_ref=@ref')).recordset[0];
   if (!row) return reply('01','Order not found');
+  const order = await readOrderPaymentBalance(pool,row.order_id);
+  if (!order) return reply('01','Order not found');
   // Legacy attempts sent fractional VND; Sandbox truncates those fractions.
   // New attempts above always store an integer amount before signing the URL.
   const legacyFraction = !Number.isInteger(Number(row.amount));
   const settlementAmount = Math.trunc(Number(row.amount));
   if (!/^\d+$/.test(q.vnp_Amount || '') || settlementAmount<=0 || Number(q.vnp_Amount)!==settlementAmount*100)
     { console.warn('[VNPAY amount mismatch]',JSON.stringify({orderId:row.order_id,expected:settlementAmount*100,received:q.vnp_Amount})); return reply('04','Invalid amount'); }
-  if (row.order_status==='Paid') return reply('02','Order already confirmed');
-  if (row.order_status==='Cancelled' || row.payment_status!=='Pending') return reply('02','Order is closed');
+  if (order.order_status==='Paid') return reply('02','Order already confirmed');
+  if (order.order_status==='Cancelled' || row.payment_status!=='Pending') return reply('02','Order is closed');
   if (q.vnp_ResponseCode!=='00' || q.vnp_TransactionStatus!=='00') {
     await pool.request().input('ref',sql.VarChar(64),q.vnp_TxnRef)
       .query("UPDATE dbo.VnpayPaymentAttempts SET payment_status='Failed' WHERE txn_ref=@ref AND payment_status='Pending'");
     return reply('00','Failure recorded');
   }
-  const outstanding = Number(row.total_amount)-Number(row.amount_paid);
+  const outstanding = order.outstanding;
   if (legacyFraction ? Math.round(outstanding*100)!==Math.round(Number(row.amount)*100)
     : Math.round(outstanding)!==settlementAmount) return reply('04','Bill amount changed');
   if (!/^\d{1,40}$/.test(q.vnp_TransactionNo || '')) return reply('99','Invalid transaction number');

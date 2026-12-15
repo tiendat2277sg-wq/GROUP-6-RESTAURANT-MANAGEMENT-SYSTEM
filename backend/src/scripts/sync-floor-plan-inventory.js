@@ -8,7 +8,8 @@
  *
  * Usage: node backend/src/scripts/sync-floor-plan-inventory.js
  */
-import pool from "../db.js";
+import pool, { getRawPool } from "../db.js";
+import { ensureOmakaseSeats, OMAKASE_SEAT_CODES } from "../utils/omakaseAreaSeeder.js";
 
 const areas = [
   ["Window Area", "Regular", "Window-side seating"],
@@ -17,7 +18,6 @@ const areas = [
   ["VIP Lounge", "VIP", "VIP rooms"],
   ["Private Room", "Private", "Private dining rooms"],
   ["Kitchen View", "Bar", "Open-kitchen seating"],
-  ["Omakase Area", "Bar", "Chef counter around an open kitchen; one seat per guest; reserve an Omakase set in advance"],
 ];
 
 const tables = [
@@ -27,7 +27,6 @@ const tables = [
   ...Array.from({ length: 4 }, (_, index) => [`PRE-${String(index + 1).padStart(2, "0")}`, "Premium Area", 4]),
   ["PR-01", "Private Room", 2], ["PR-02", "Private Room", 4], ["PR-03", "Private Room", 6], ["PR-04", "Private Room", 8],
   ...Array.from({ length: 4 }, (_, index) => [`K-${String(index + 1).padStart(2, "0")}`, "Kitchen View", 4, 1]),
-  ...Array.from({ length: 8 }, (_, index) => [`OMK-${String(index + 1).padStart(2, "0")}`, "Omakase Area", 1, 1, "Premium"]),
 ];
 
 // The 16-row accidental seed used these compact values. Rename instead of
@@ -77,15 +76,17 @@ async function sync() {
     );
   }
 
+  await ensureOmakaseSeats(await getRawPool());
+  const tableCodes = [...tables.map(([tableNumber]) => tableNumber), ...OMAKASE_SEAT_CODES];
   const [rows] = await pool.query(
     `SELECT table_number, capacity, table_status
      FROM dbo.RestaurantTables
-     WHERE table_number IN (${tables.map(() => "?").join(", ")})
+     WHERE table_number IN (${tableCodes.map(() => "?").join(", ")})
      ORDER BY table_number;`,
-    tables.map(([tableNumber]) => tableNumber),
+    tableCodes,
   );
-  if (rows.length !== tables.length) {
-    throw new Error(`Inventory sync incomplete: expected ${tables.length}, found ${rows.length}.`);
+  if (rows.length !== tableCodes.length) {
+    throw new Error(`Inventory sync incomplete: expected ${tableCodes.length}, found ${rows.length}.`);
   }
   console.log(JSON.stringify({ success: true, tableCount: rows.length, tables: rows }, null, 2));
 }

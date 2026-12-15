@@ -24,3 +24,9 @@ DangQuangPhu-DE190951
 *.cmd
 **/*.orig
 **/*.rej
+
+# Database is provisioned separately, never shipped as deployment source.
+database
+_to_delete
+.github
+

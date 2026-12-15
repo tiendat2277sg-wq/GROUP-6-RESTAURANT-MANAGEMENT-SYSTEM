@@ -1,6 +1,9 @@
 import pool from "../db.js";
+import { MAX_ONLINE_RESERVATION_GUESTS } from "../../../shared/reservationDeposit.js";
 import { getDefaultErtDurationMin } from "../constants/ertConfig.js";
-import { getAssignmentMode, TABLE_ASSIGNMENT_STATUS } from "../utils/tableAssignmentPolicy.js";
+import { ACTIVE_RESERVATION_STATUS_SQL, DEPOSIT_HOLD_EXPIRED_SQL } from "../constants/reservationStatus.js";
+import { TABLE_ASSIGNMENT_STATUS } from "../utils/tableAssignmentPolicy.js";
+import { sqlLocalDateTime } from "../utils/sqlLocalDateTime.js";
 import { checkTableCount } from "../utils/tableBookingRules.js";
 
 const ALLOWED_STATUSES = new Set([
@@ -10,18 +13,6 @@ const ALLOWED_STATUSES = new Set([
   'Paid', 'PaymentFailed', 'Pending', 'Await Check-in', 'Check-in',
   'Complete Paid', 'Overdue', 'Awaiting Deposit'
 ]);
-
-const ACTIVE_RESERVATION_STATUS_SQL = `
-  N'Pending Request',
-  N'Awaiting Deposit',
-  N'Await Check-in',
-  N'Reserved',
-  N'Confirmed',
-  N'Paid',
-  N'Check-in',
-  N'Dining',
-  N'Overdue'
-`;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -66,6 +57,10 @@ function buildLocalDate(dateStr, timeStr) {
 /**
  * Stage 1-4 validation middleware for reservation creation (POST).
  */
+import { isValidVietnamPhone } from "../utils/validation.js";
+
+const PHONE_ERROR = { success: false, error: "VALIDATION_FAILED", message: "Enter a valid 10-digit phone number." };
+
 export const validateReservationCreate = async (req, res, next) => {
   try {
     const body = req.body || {};
@@ -96,6 +91,10 @@ export const validateReservationCreate = async (req, res, next) => {
       }
     }
     
+    if (contact_phone && !isValidVietnamPhone(contact_phone)) {
+      return res.status(400).json(PHONE_ERROR);
+    }
+
     if (contact_email && !EMAIL_REGEX.test(contact_email)) {
       return res.status(400).json({
         success: false,
@@ -105,7 +104,14 @@ export const validateReservationCreate = async (req, res, next) => {
     }
     
     const guestCount = Number(body.guest_count);
-    if (!Number.isFinite(guestCount) || guestCount <= 0) {
+    if (guestCount > MAX_ONLINE_RESERVATION_GUESTS) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_FAILED",
+        message: `Guest count cannot exceed ${MAX_ONLINE_RESERVATION_GUESTS}. Please contact us for larger groups.`,
+      });
+    }
+    if (!Number.isInteger(guestCount) || guestCount <= 0) {
       return res.status(400).json({
         success: false,
         error: "VALIDATION_FAILED",
@@ -184,25 +190,9 @@ export const validateReservationCreate = async (req, res, next) => {
     const startMin = slotStart.getMinutes();
     const timeVal = startHour * 60 + startMin;
 
-    let isValidOperatingHours = false;
-    let allowedHoursMsg = "";
-
-    if (day >= 1 && day <= 4) {
-      if (timeVal >= 420 && timeVal < 1440) {
-        isValidOperatingHours = true;
-      }
-      allowedHoursMsg = "Monday - Thursday operating hours are 07:00 AM - 24:00 PM.";
-    } else if (day === 5 || day === 6) {
-      if (timeVal >= 420 && timeVal < 1440) {
-        isValidOperatingHours = true;
-      }
-      allowedHoursMsg = "Friday - Saturday operating hours are 07:00 AM - 24:00 PM.";
-    } else if (day === 0) {
-      if (timeVal >= 1140 && timeVal < 1200) {
-        isValidOperatingHours = true;
-      }
-      allowedHoursMsg = "Sunday operating hours are 19:00 PM - 20:00 PM (7 PM - 8 PM).";
-    }
+    // FUKU serves lunch 10:00-15:00 and dinner 17:00-22:00 every day (same on Sunday).
+    const isValidOperatingHours = (timeVal >= 600 && timeVal < 900) || (timeVal >= 1020 && timeVal < 1320);
+    const allowedHoursMsg = "FUKU serves 10:00-15:00 and 17:00-22:00.";
 
     if (!isValidOperatingHours) {
       return res.status(400).json({
@@ -219,8 +209,7 @@ export const validateReservationCreate = async (req, res, next) => {
     // reservation_end_at is ERT for slot planning and alerts only.
     // Table release still requires payment success or staff confirmation.
     const durationMinutes = Math.round((slotEnd - slotStart) / 60000);
-    const tableAssignmentMode = getAssignmentMode(slotStart);
-    body.table_assignment_status = tableAssignmentMode;
+    body.table_assignment_status = TABLE_ASSIGNMENT_STATUS.CONFIRMED;
 
     if (durationMinutes < 60) {
       return res.status(400).json({
@@ -329,12 +318,13 @@ export const validateReservationCreate = async (req, res, next) => {
 
         const [areaOverlapRows] = await pool.query(
           `SELECT ISNULL(SUM(guest_count), 0) AS total_overlapping_guests
-           FROM dbo.Reservations
+           FROM dbo.Reservations r
            WHERE preferred_area_id = ?
              AND reservation_status IN (${ACTIVE_RESERVATION_STATUS_SQL})
+             AND NOT (${DEPOSIT_HOLD_EXPIRED_SQL})
              AND reservation_start_at < ?
              AND reservation_end_at > ?`,
-          [areaId, slotEnd.toISOString(), slotStart.toISOString()]
+          [areaId, sqlLocalDateTime(slotEnd), sqlLocalDateTime(slotStart)]
         );
         const overlappingGuests = Number(areaOverlapRows[0]?.total_overlapping_guests || 0);
 
@@ -347,7 +337,7 @@ export const validateReservationCreate = async (req, res, next) => {
         }
       }
 
-      if (tableAssignmentMode === TABLE_ASSIGNMENT_STATUS.CONFIRMED) {
+      {
         // 3a. Reservation-overlap check (existing bookings)
         const [overlaps] = await pool.query(
           `SELECT TOP 1 r.reservation_id, rt.table_id
@@ -355,9 +345,10 @@ export const validateReservationCreate = async (req, res, next) => {
            JOIN dbo.ReservationTables rt ON r.reservation_id = rt.reservation_id
            WHERE rt.table_id IN (${tableIds.join(',')})
              AND r.reservation_status IN (${ACTIVE_RESERVATION_STATUS_SQL})
+             AND NOT (${DEPOSIT_HOLD_EXPIRED_SQL})
              AND r.reservation_start_at < ?
              AND r.reservation_end_at > ?`,
-          [slotEnd.toISOString(), slotStart.toISOString()]
+          [sqlLocalDateTime(slotEnd), sqlLocalDateTime(slotStart)]
         );
 
         if (overlaps.length > 0) {
@@ -379,7 +370,7 @@ export const validateReservationCreate = async (req, res, next) => {
            WHERE tos.table_id IN (${tableIdStr})
              AND tos.released_at IS NULL
              AND tos.estimated_release_at > ?`,
-          [slotStart.toISOString()]
+          [sqlLocalDateTime(slotStart)]
         );
 
         if (occupancyBlocks.length > 0) {
@@ -482,6 +473,12 @@ export const validateReservationUpdate = async (req, res, next) => {
     if (target.contact_phone !== undefined) target.contact_phone = String(target.contact_phone).trim();
     if (target.guest_phone !== undefined) target.guest_phone = String(target.guest_phone).trim();
 
+    for (const key of ["contact_phone", "guest_phone"]) {
+      if (target[key] !== undefined && target[key] !== "" && !isValidVietnamPhone(target[key])) {
+        return res.status(400).json(PHONE_ERROR);
+      }
+    }
+
     if (target.contact_email !== undefined || target.guest_email !== undefined) {
       const emailRaw = target.contact_email || target.guest_email;
       const emailTrimmed = String(emailRaw).trim().toLowerCase();
@@ -499,7 +496,14 @@ export const validateReservationUpdate = async (req, res, next) => {
     let guestCount = undefined;
     if (target.guest_count !== undefined) {
       guestCount = Number(target.guest_count);
-      if (!Number.isFinite(guestCount) || guestCount <= 0) {
+      if (guestCount > MAX_ONLINE_RESERVATION_GUESTS) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_FAILED",
+        message: `Guest count cannot exceed ${MAX_ONLINE_RESERVATION_GUESTS}. Please contact us for larger groups.`,
+      });
+    }
+    if (!Number.isInteger(guestCount) || guestCount <= 0) {
         return res.status(400).json({
           success: false,
           error: "VALIDATION_FAILED",
@@ -604,25 +608,9 @@ export const validateReservationUpdate = async (req, res, next) => {
       const startMin = slotStart.getMinutes();
       const timeVal = startHour * 60 + startMin;
 
-      let isValidOperatingHours = false;
-      let allowedHoursMsg = "";
-
-      if (day >= 1 && day <= 4) {
-        if (timeVal >= 420 && timeVal < 1440) {
-          isValidOperatingHours = true;
-        }
-        allowedHoursMsg = "Monday - Thursday operating hours are 07:00 AM - 24:00 PM.";
-      } else if (day === 5 || day === 6) {
-        if (timeVal >= 420 && timeVal < 1440) {
-          isValidOperatingHours = true;
-        }
-        allowedHoursMsg = "Friday - Saturday operating hours are 07:00 AM - 24:00 PM.";
-      } else if (day === 0) {
-        if (timeVal >= 1140 && timeVal < 1200) {
-          isValidOperatingHours = true;
-        }
-        allowedHoursMsg = "Sunday operating hours are 19:00 PM - 20:00 PM (7 PM - 8 PM).";
-      }
+      // FUKU serves lunch 10:00-15:00 and dinner 17:00-22:00 every day (same on Sunday).
+      const isValidOperatingHours = (timeVal >= 600 && timeVal < 900) || (timeVal >= 1020 && timeVal < 1320);
+      const allowedHoursMsg = "FUKU serves 10:00-15:00 and 17:00-22:00.";
 
       if (!isValidOperatingHours) {
         return res.status(400).json({

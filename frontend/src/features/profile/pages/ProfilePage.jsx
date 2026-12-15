@@ -974,7 +974,7 @@ function ProfilePage({
     const nextFieldErrors = {};
 
     if (phoneTrimmed && !isValidVietnamPhone(phoneTrimmed)) {
-      nextFieldErrors.phone = "Enter a valid phone number (10–11 digits).";
+      nextFieldErrors.phone = "Enter a valid 10-digit phone number.";
     }
 
     if (Object.keys(nextFieldErrors).length) {

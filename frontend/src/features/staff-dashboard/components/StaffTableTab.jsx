@@ -31,7 +31,6 @@ import {
   markStaffTableClean,
   mergeTablesApi,
   unmergeTableApi,
-  createVirtualTableApi,
   updateStaffTableStatusApi,
   deleteStaffTableApi,
   fetchStaffReservationDetail,
@@ -40,6 +39,7 @@ import {
   advanceTableStage,
   fetchTableUpcomingReservations,
 } from "../services/staffApi.js";
+import { buildAdjacency, areTablesAdjacent } from "../utils/tableAdjacency.js";
 import { formatBookingId } from "@/features/reservations/utils/formatBookingId.js";
 import { TABLE_STATUS_META } from "@/shared/constants.js";
 import { useStaffStore } from "../store/staffStore.js";
@@ -614,6 +614,8 @@ function TableManagementTableModal() {
 
   const [editingStatus, setEditingStatus] = useState(() => table ? normalizeTableStatus(table) : "");
   const [walkInTable, setWalkInTable] = useState(null);
+  const [mergePickerOpen, setMergePickerOpen] = useState(false);
+  const [mergePicks, setMergePicks] = useState([]);
 
   const handleCheckInAction = () => {
     setWalkInTable(table);
@@ -648,6 +650,24 @@ function TableManagementTableModal() {
     return table.child_ids.map(id => tables.find(t => t.table_id === id)).filter(Boolean);
   }, [table, tables]);
 
+  // Only tables NEXT TO this one on the floor plan (same area) that are free can be merged into it.
+  // Nothing is ever created; if every neighbour is busy there is simply nothing to merge.
+  const mergeCandidates = useMemo(() => {
+    if (!table || !tables) return [];
+    const isVirtualName = (n) => /(^V-\d+$)|(-V\d+$)/.test(String(n || ""));
+    const areaTables = tables.filter((t) => t.area_id === table.area_id && !isVirtualName(t.table_number));
+    const neighbours = buildAdjacency(areaTables).get(table.table_id) || new Set();
+    const parentIds = new Set(tables.filter((t) => t.merged_into_table_id).map((t) => t.merged_into_table_id));
+    return areaTables
+      .filter((t) =>
+        neighbours.has(t.table_id) &&
+        !t.merged_into_table_id &&
+        !parentIds.has(t.table_id) &&
+        t.table_status === "Available"
+      )
+      .sort((a, b) => String(a.table_number).localeCompare(String(b.table_number), undefined, { numeric: true }));
+  }, [table, tables]);
+
   if (!table) return null;
 
   const onClose = () => setSelectedTable(null);
@@ -664,24 +684,26 @@ function TableManagementTableModal() {
     }
   };
 
-  const handleAddVirtualSlot = async () => {
+  const toggleMergePick = (id) =>
+    setMergePicks((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  // Merge the chosen existing tables (same area only) into this table. Nothing is created;
+  // "Separate" later puts every table back exactly where it was on the floor plan.
+  const handleMergeSelected = async () => {
+    if (mergePicks.length === 0) return;
     try {
       const userId = Number(user?.userId ?? user?.id);
-      const res = await createVirtualTableApi(userId, {
-        table_number: table.table_number,
-        area_id: table.area_id,
-        capacity: table.capacity
-      });
-      const newTable = res.data;
-
-      // Auto-merge new virtual slot into parent table
-      await mergeTablesApi(newTable.table_id, table.table_id, userId);
-
-      toast(`Virtual slot ${newTable.table_number} created and merged with ${table.table_number}`, "success");
+      for (const id of mergePicks) {
+        await mergeTablesApi(id, table.table_id, userId);
+      }
+      toast(`Merged ${mergePicks.length} table(s) into ${table.table_number}`, "success");
+      setMergePicks([]);
+      setMergePickerOpen(false);
       handleRefreshAll();
       onClose();
     } catch (err) {
-      toast(err.message || "Failed to create and merge virtual slot", "error");
+      toast(err.message || "Failed to merge tables", "error");
+      handleRefreshAll();
     }
   };
 
@@ -769,7 +791,7 @@ function TableManagementTableModal() {
                 {translateLabel("Separate Tables")}
               </Button>
             )}
-            {(table.table_number.includes("-V") || table.table_number.startsWith("V-")) && (
+            {[3, 4].includes(Number(user?.roleId ?? user?.role_id)) && (table.table_number.includes("-V") || table.table_number.startsWith("V-")) && (
               <Button
                 variant="danger"
                 onClick={async () => {
@@ -778,7 +800,9 @@ function TableManagementTableModal() {
                     if (table.merged_into_table_id) {
                       await unmergeTableApi(table.table_id, userId);
                     }
-                    await deleteStaffTableApi(table.table_id, userId);
+                    if ([3, 4].includes(Number(user?.roleId ?? user?.role_id))) {
+                      await deleteStaffTableApi(table.table_id, userId);
+                    }
                     toast(`Virtual table ${table.table_number} deleted`, "success");
                     handleRefreshAll();
                     onClose();
@@ -917,19 +941,53 @@ function TableManagementTableModal() {
           </>
         ) : null}
 
-        {!isRestricted && (
+        {!isRestricted && !String(table.area_name || "").toLowerCase().includes("omakase") && (
           <div style={{ marginTop: "16px" }}>
             <Button
               variant="soft"
               size="md"
-              icon="plus"
-              onClick={handleAddVirtualSlot}
-              disabled={busy}
+              onClick={() => { setMergePickerOpen((v) => !v); setMergePicks([]); }}
+              disabled={busy || mergeCandidates.length === 0}
               style={{ width: "100%" }}
             >
-              {translateLabel("Add Auxiliary Table")}
+              {translateLabel("Merge Tables")}
             </Button>
-            <p style={{margin:'8px 0 0',fontSize:12}}>{translateLabel("Creates extra seating only; use Seat Walk-in Guest to receive a new party.")}</p>
+            {mergeCandidates.length === 0 && (
+              <p style={{ margin: "8px 0 0", fontSize: 12 }}>
+                {translateLabel("All tables next to this one are busy, so merging is not available.")}
+              </p>
+            )}
+            {mergePickerOpen && mergeCandidates.length > 0 && (
+              <div style={{ marginTop: "10px" }}>
+                <p style={{ margin: "0 0 8px", fontSize: 12 }}>
+                  {translateLabel("Select the free tables next to this one to merge into it.")}
+                </p>
+                {(
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    {mergeCandidates.map((t) => (
+                      <label key={t.table_id} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: 14, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={mergePicks.includes(t.table_id)}
+                          onChange={() => toggleMergePick(t.table_id)}
+                        />
+                        <span style={{ fontWeight: 600 }}>{t.table_number}</span>
+                        <span>({t.capacity} {translateLabel("seats)")}</span>
+                      </label>
+                    ))}
+                    <Button
+                      variant="gold"
+                      size="sm"
+                      onClick={handleMergeSelected}
+                      disabled={busy || mergePicks.length === 0}
+                      style={{ marginTop: "6px" }}
+                    >
+                      {translateLabel("Merge selected")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -943,7 +1001,7 @@ function TableManagementTableModal() {
                   <div key={child.table_id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "var(--sfx-bg-soft, #f8f9fa)", borderRadius: "8px", border: "1px solid var(--sfx-border-soft, #e9ecef)" }}>
                     <span style={{ fontWeight: "600", fontSize: "14px" }}>{child.table_number} ({child.capacity} {translateLabel("seats)")}</span>
                     <div style={{ display: "flex", gap: "8px" }}>
-                      {isVirtualChild ? (
+                      {isVirtualChild && [3, 4].includes(Number(user?.roleId ?? user?.role_id)) ? (
                         <Button
                           size="sm"
                           variant="danger"
@@ -951,7 +1009,9 @@ function TableManagementTableModal() {
                             try {
                               const userId = Number(user?.userId ?? user?.id);
                               await unmergeTableApi(child.table_id, userId);
-                              await deleteStaffTableApi(child.table_id, userId);
+                              if ([3, 4].includes(Number(user?.roleId ?? user?.role_id))) {
+                                await deleteStaffTableApi(child.table_id, userId);
+                              }
                               toast(`Virtual table ${child.table_number} deleted`, "success");
                               handleRefreshAll();
                               onClose();
@@ -1246,8 +1306,10 @@ function StaffTableTab({
     });
 
     const parentMap = new Map();
+    // Leftover "virtual" helper tables that are not merged into anything must not show on the floor plan.
+    const isOrphanVirtual = (t) => !t.merged_into_table_id && /(^V-\d+$)|(-V\d+$)/.test(String(t.table_number || ""));
     sorted.forEach((t) => {
-      if (!t.merged_into_table_id) {
+      if (!t.merged_into_table_id && !isOrphanVirtual(t)) {
         parentMap.set(t.table_id, { ...t, combined_names: [t.table_number], combined_capacity: t.capacity, child_ids: [] });
       }
     });
@@ -1362,6 +1424,16 @@ function StaffTableTab({
       const lowerArea = (targetTable.area_name || "").toLowerCase().trim();
       if (!["kitchen view", "standard area", "window area"].includes(lowerArea)) {
         toast("Tables in this area cannot be merged.", "error");
+        return;
+      }
+
+      const areaTables = tables.filter((t) => t.area_id === targetTable.area_id);
+      if (!areTablesAdjacent(areaTables, sourceTable.table_id, targetTable.table_id)) {
+        toast("Only tables next to each other on the floor plan can be merged.", "error");
+        return;
+      }
+      if (sourceTable.table_status !== "Available") {
+        toast("This table is busy, so it cannot be merged.", "error");
         return;
       }
 
@@ -1544,20 +1616,6 @@ function StaffTableTab({
     handleRefreshAll,
   ]);
 
-  const handleAddVirtualTable = useCallback(async () => {
-    const userId = Number(user?.userId ?? user?.id);
-    setActionBusy(true);
-    try {
-      await createVirtualTableApi(userId);
-      toast("Virtual table added successfully", "success");
-      handleRefreshAll();
-    } catch (err) {
-      toast(err.message || "Failed to add virtual table", "error");
-    } finally {
-      setActionBusy(false);
-    }
-  }, [user, toast, handleRefreshAll]);
-
   const handleAdvanceStage = useCallback(
     async (table) => {
       const userId = Number(user?.userId ?? user?.id);
@@ -1637,7 +1695,6 @@ function StaffTableTab({
       handleMarkClean,
       handleConfirmReservationCheckIn,
       handleRejectReservation,
-      handleAddVirtualTable,
       handleAdvanceStage,
     },
   };

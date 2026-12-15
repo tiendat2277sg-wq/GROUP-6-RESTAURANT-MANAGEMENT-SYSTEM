@@ -1,3 +1,4 @@
+import { revokeDeviceRealtime } from "../socket.js";
 /**
  * KDS Controller
  * Handles:
@@ -33,7 +34,7 @@ export const activateDevice = async (req, res) => {
       .input('deviceId', sql.Int, device_id)
       .query(`
         SELECT device_id, device_name, device_pin_hash, is_active,
-               pin_fail_count, pin_locked_until, station_category_ids
+               pin_fail_count, pin_locked_until, station_category_ids, session_version
         FROM dbo.KitchenDevices
         WHERE device_id = @deviceId
       `);
@@ -77,18 +78,20 @@ export const activateDevice = async (req, res) => {
       });
     }
 
-    // Success — reset counters, update last_active_at
-    await pool.request()
+    // Only activate the PIN version that was verified.
+    const activation = await pool.request()
       .input('deviceId', sql.Int, device_id)
+      .input('version', sql.Int, device.session_version)
       .query(`
         UPDATE dbo.KitchenDevices
         SET pin_fail_count = 0, pin_locked_until = NULL, last_active_at = SYSDATETIME()
-        WHERE device_id = @deviceId
+        WHERE device_id = @deviceId AND is_active = 1 AND session_version = @version
       `);
+    if (!activation.rowsAffected[0]) return res.status(409).json({success:false, message:'Device changed. Activate it again.'});
 
     // Issue KDS JWT — station_category_ids NOT embedded (fetched fresh from DB per request)
     const token = jwt.sign(
-      { type: 'kds_device', device_id: device.device_id, device_name: device.device_name },
+      { type: 'kds_device', device_id: device.device_id, device_name: device.device_name, sessionVersion: device.session_version },
       process.env.JWT_SECRET,
       { expiresIn: '12h' }
     );
@@ -208,10 +211,16 @@ export const updateDevice = async (req, res) => {
     updates.push('station_category_ids = @categoryIds');
     request.input('categoryIds', sql.NVarChar(500), categoryJson);
   }
+  if (is_active !== undefined && typeof is_active !== 'boolean') {
+    return res.status(400).json({success:false, message:'is_active must be a boolean.'});
+  }
   if (is_active !== undefined) {
     updates.push('is_active = @isActive');
     request.input('isActive', sql.Bit, is_active ? 1 : 0);
   }
+
+  const revokesSession = pin !== undefined || is_active === false;
+  if (revokesSession) updates.push('session_version = session_version + 1');
 
   if (updates.length === 0) {
     return res.status(400).json({ success: false, message: 'No fields to update.' });
@@ -228,6 +237,7 @@ export const updateDevice = async (req, res) => {
     if (result.recordset.length === 0) {
       return res.status(404).json({ success: false, message: 'Device not found.' });
     }
+    if (revokesSession) revokeDeviceRealtime(deviceId);
     return res.json({ success: true, data: result.recordset[0] });
   } catch (err) {
     console.error('[kdsController] updateDevice error:', err);
@@ -250,7 +260,7 @@ export const deleteDevice = async (req, res) => {
       .input('deviceId', sql.Int, deviceId)
       .query(`
         UPDATE dbo.KitchenDevices
-        SET is_active = 0
+        SET is_active = 0, session_version = session_version + 1
         OUTPUT inserted.device_id
         WHERE device_id = @deviceId AND is_active = 1
       `);
@@ -258,10 +268,42 @@ export const deleteDevice = async (req, res) => {
     if (result.recordset.length === 0) {
       return res.status(404).json({ success: false, message: 'Device not found or already inactive.' });
     }
-    // Real-time effect: next request by this device's token will be rejected by requireKdsDevice
-    return res.json({ success: true, message: 'Device deactivated. Any active sessions will be terminated on next request.' });
+    revokeDeviceRealtime(deviceId);
+    return res.json({success:true, message:'Device deactivated.'});
   } catch (err) {
     console.error('[kdsController] deleteDevice error:', err);
     return res.status(500).json({ success: false, message: 'Failed to deactivate device.' });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────
+// DELETE /api/admin/kds-devices/:id/permanent — remove the device row for good
+// ─────────────────────────────────────────────────────────────
+export const purgeDevice = async (req, res) => {
+  const deviceId = parseInt(req.params.id, 10);
+  if (!Number.isFinite(deviceId)) {
+    return res.status(400).json({ success: false, message: 'Invalid device ID.' });
+  }
+  try {
+    const pool = await getRawPool();
+    const result = await pool.request()
+      .input('deviceId', sql.Int, deviceId)
+      .query(`
+        DELETE FROM dbo.KitchenDevices
+        OUTPUT deleted.device_id
+        WHERE device_id = @deviceId
+      `);
+    if (result.recordset.length === 0) {
+      return res.status(404).json({ success: false, message: 'Device not found.' });
+    }
+    revokeDeviceRealtime(deviceId);
+    return res.json({ success: true, message: 'Device deleted.' });
+  } catch (err) {
+    // 547 = foreign key conflict: the device already has history, keep it deactivated instead
+    if (err?.number === 547 || /REFERENCE constraint|FOREIGN KEY/i.test(String(err?.message))) {
+      return res.status(409).json({ success: false, message: 'This device has activity history and cannot be deleted. Deactivate it instead.' });
+    }
+    console.error('[kdsController] purgeDevice error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete device.' });
   }
 };

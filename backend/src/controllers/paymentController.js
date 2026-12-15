@@ -1,13 +1,22 @@
+import { consumePromoCode } from '../services/reservationPromoQuota.js';
 import { issuePaidGiftCard } from './giftCardController.js';
 import sql from '../sql-driver.js';
 import { getRawPool } from '../db.js';
 import { getIO } from '../socket.js';
 import { sendReservationInvoiceEmail, sendCheckoutReceiptEmail } from '../email.js';
-import { RESERVATION_STATUS } from '../constants/reservationStatus.js';
+import { DEPOSIT_HOLD_EXPIRED_SQL, RESERVATION_STATUS } from '../constants/reservationStatus.js';
+import { getAreaDeposit } from '../utils/areaDepositConfig.js';
 import { handlePostCheckoutSuccess } from '../services/checkoutHelper.js';
 import { notifyStaffNewCustomerAction, notifyCustomerStaffAction } from '../services/notificationService.js';
-import { closeOccupancySession, releaseTableGroupForPayment } from '../services/tableReleaseService.js';
+import { closeOccupancySession, countOtherUnpaidBills, lockPaymentParty, releaseTableGroupForPayment } from '../services/tableReleaseService.js';
 import { closeQrSessionsForCheckout } from '../services/qrSessionCleanupService.js';
+import { orderOutstanding, paidSplitsSql } from '../services/orderPaymentBalance.js';
+
+async function lockOrderParty(transaction, orderId) {
+  const { recordset: [party] } = await transaction.request().input('id', sql.Int, orderId)
+    .query('SELECT table_id,reservation_id FROM dbo.Orders WHERE order_id=@id;');
+  if (party) await lockPaymentParty(transaction, party.table_id, party.reservation_id);
+}
 
 
 /**
@@ -31,6 +40,31 @@ export const handleSepayWebhook = async (req, res) => {
     return res.status(500).json({success:false,message:'Payment processing failed'});
   }
 };
+
+async function recordTransferForReview(transaction, target, data) {
+  const isReservation = target.order_id == null;
+  const targetId = isReservation ? target.reservation_id : target.order_id;
+  const action = isReservation ? 'RESERVATION_DEPOSIT_REVIEW' : 'ORDER_TRANSFER_REVIEW';
+  const targetTable = isReservation ? 'Reservations' : 'Orders';
+  await transaction.request()
+    .input('targetId', sql.Int, targetId)
+    .input('targetTable', sql.NVarChar(50), targetTable)
+    .input('action', sql.NVarChar(80), action)
+    .input('reference', sql.NVarChar(120), data.reference)
+    .input('details', sql.NVarChar(sql.MAX), JSON.stringify({
+      transaction_ref: data.reference, amount: data.amount, reason: data.reason,
+      order_code: target.order_code, expected_amount: data.expectedAmount, paid_at: data.paidAt ?? null,
+    }))
+    .query(`
+      INSERT dbo.AuditLogs (action_name, target_table, target_id, new_value_json)
+      SELECT @action, @targetTable, @targetId, @details
+      WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.AuditLogs
+        WHERE action_name=@action AND target_table=@targetTable AND target_id=@targetId
+          AND JSON_VALUE(new_value_json, '$.transaction_ref')=@reference
+      );
+    `);
+}
 
 export const processBankTransfer = async (req, res) => {
   try {
@@ -71,6 +105,7 @@ export const processBankTransfer = async (req, res) => {
     await transaction.begin();
 
     try {
+      if (prefix === 'DH' || prefix === 'ORD') await lockOrderParty(transaction, targetId);
       const duplicate = await transaction.request().input('reference', sql.NVarChar(255), String(referenceCode))
         .query("SELECT TOP 1 payment_id FROM dbo.Payments WITH (UPDLOCK,HOLDLOCK) WHERE transaction_ref=@reference");
       if (duplicate.recordset.length) {
@@ -111,7 +146,11 @@ export const processBankTransfer = async (req, res) => {
 
         const resResult = await transaction.request()
           .input('orderCode', sql.VarChar(50), actualOrderCode)
-          .query('SELECT reservation_id, reservation_status, final_total, deposit_amount, preorder_json, customer_id, order_code, applied_promo_code FROM dbo.Reservations WITH (UPDLOCK, ROWLOCK) WHERE order_code = @orderCode');
+          .input('expectedId', sql.Int, req.verifiedPayosReservationId ?? null)
+          .query(`SELECT reservation_id, reservation_status, final_total, deposit_amount, preorder_json, customer_id, order_code, applied_promo_code, applied_promotion_id, preferred_area_id,
+                         CASE WHEN ${DEPOSIT_HOLD_EXPIRED_SQL} THEN 1 ELSE 0 END AS hold_expired
+                  FROM dbo.Reservations r WITH (UPDLOCK, ROWLOCK) WHERE order_code = @orderCode
+                    AND (@expectedId IS NULL OR reservation_id=@expectedId)`);
 
         if (resResult.recordset.length === 0) {
           await transaction.rollback();
@@ -119,24 +158,48 @@ export const processBankTransfer = async (req, res) => {
           return res.status(200).json({ success: true, message: 'Webhook received, but reservation not found' });
         }
 
+        if (resResult.recordset.length !== 1) {
+          await transaction.rollback();
+          return res.status(409).json({ success: false, code: 'AMBIGUOUS_BOOKING_CODE', message: 'Booking code requires manual reconciliation.' });
+        }
+
         const reservation = resResult.recordset[0];
-        // Guard: skip if already paid
+        const expectedAmount = Number(reservation.deposit_amount);
+        const receivedAmount = Number(transferAmount);
         const alreadyPaidStatuses = ['Await Check-in', 'Completed', 'Dining'];
-        if (alreadyPaidStatuses.includes(reservation.reservation_status)) {
-          await transaction.rollback();
-          return res.status(200).json({ success: true, message: 'Webhook received, reservation is already confirmed/paid' });
+        const closed = reservation.hold_expired || !['Awaiting Deposit', 'Pending Request'].includes(reservation.reservation_status);
+        const insufficient = expectedAmount <= 0 || receivedAmount + 0.009 < expectedAmount;
+        const stalePayos = req.verifiedPayosReservationId != null && Math.round(expectedAmount) !== receivedAmount;
+        if (closed || insufficient || stalePayos) {
+          const reason = closed
+            ? (alreadyPaidStatuses.includes(reservation.reservation_status) ? 'additional_transfer' : 'hold_closed')
+            : stalePayos ? 'deposit_amount_changed' : 'insufficient_amount';
+          await recordTransferForReview(transaction, reservation, {
+            reference: String(referenceCode), amount: receivedAmount, expectedAmount, reason, paidAt: req.verifiedPayosTransactionTime,
+          });
+          await transaction.commit();
+          return res.status(409).json({
+            success: false,
+            code: 'DEPOSIT_REVIEW_REQUIRED',
+            message: 'This deposit requires manual reconciliation.',
+          });
         }
 
-        if (!['Awaiting Deposit', 'Pending Request'].includes(reservation.reservation_status)) {
-          await transaction.rollback();
-          return res.status(409).json({success:false,message:'Reservation is not awaiting a deposit.'});
-        }
-
-        // Validate Amount — be lenient with floating point
-        if (parseFloat(transferAmount) + 0.009 < parseFloat(reservation.deposit_amount)) {
-          await transaction.rollback();
-          console.warn(`[SePay Webhook] Insufficient funds for ${actualOrderCode}. Expected: ${reservation.deposit_amount}, Received: ${transferAmount}`);
-          return res.status(200).json({ success: true, message: 'Insufficient funds received' });
+        let promoCodeId;
+        if (reservation.applied_promo_code && !reservation.applied_promotion_id) {
+          const {recordset: [promo]} = await transaction.request()
+            .input('promoCode', sql.NVarChar(50), reservation.applied_promo_code)
+            .query('SELECT promo_code_id FROM dbo.PromoCodes WHERE promo_code = @promoCode');
+          if (!promo || !await consumePromoCode(transaction, promo.promo_code_id, true)) {
+            await recordTransferForReview(transaction, reservation, {
+              reference: String(referenceCode), amount: receivedAmount, expectedAmount,
+              paidAt: req.verifiedPayosTransactionTime, reason: 'voucher_quota_exhausted',
+            });
+            await transaction.commit();
+            return res.status(409).json({success:false, code:'DEPOSIT_REVIEW_REQUIRED',
+              message:'This deposit requires manual reconciliation.'});
+          }
+          promoCodeId = promo.promo_code_id;
         }
 
         // a. Update reservation to 'Await Check-in' (the canonical paid/awaiting-check-in state)
@@ -145,8 +208,8 @@ export const processBankTransfer = async (req, res) => {
           .input('resStatus', sql.VarChar, 'Await Check-in')
           .query(`
             UPDATE dbo.Reservations 
-            SET reservation_status = @resStatus, 
-                updated_at = SYSDATETIME()
+            SET reservation_status = @resStatus,
+                confirmed_at = COALESCE(confirmed_at, SYSDATETIME()), updated_at = SYSDATETIME()
             WHERE reservation_id = @resId
           `);
 
@@ -206,49 +269,35 @@ export const processBankTransfer = async (req, res) => {
         const paymentId = paymentResult.recordset[0].payment_id;
 
         // b2. Atomic PromoCode Redemption
-        if (reservation.applied_promo_code) {
-          const promoCodeResult = await transaction.request()
-            .input('promoCode', sql.NVarChar(40), reservation.applied_promo_code)
-            .query('SELECT promo_code_id FROM dbo.PromoCodes WHERE promo_code = @promoCode');
+        if (promoCodeId) {
+          const reservedAreas = await transaction.request()
+            .input('resId', sql.Int, reservation.reservation_id)
+            .query(`SELECT COALESCE(a.area_name, pa.area_name) AS area_name
+                    FROM dbo.Reservations r
+                    LEFT JOIN dbo.ReservationTables rt ON rt.reservation_id = r.reservation_id
+                    LEFT JOIN dbo.RestaurantTables t ON t.table_id = rt.table_id
+                    LEFT JOIN dbo.RestaurantAreas a ON a.area_id = t.area_id
+                    LEFT JOIN dbo.RestaurantAreas pa ON pa.area_id = r.preferred_area_id
+                    WHERE r.reservation_id = @resId`);
+          const baseDeposit = reservedAreas.recordset.reduce((sum, row) => sum + getAreaDeposit(row.area_name), 0);
+          const poQuery = await transaction.request()
+            .input('resId', sql.Int, reservation.reservation_id)
+            .query('SELECT SUM(quantity * unit_price) AS preorder_total FROM dbo.PreorderItems WHERE reservation_id = @resId');
+          const preorderTotal = Number(poQuery.recordset[0]?.preorder_total || 0);
+          const net_total = Number(reservation.deposit_amount) + Number(reservation.final_total);
+          const calculatedDiscount = Math.max(0, preorderTotal - (net_total - baseDeposit));
 
-          if (promoCodeResult.recordset.length > 0) {
-            const promoCodeId = promoCodeResult.recordset[0].promo_code_id;
-            const baseDeposit = 20000;
-            const poQuery = await transaction.request()
-              .input('resId', sql.Int, reservation.reservation_id)
-              .query('SELECT SUM(quantity * unit_price) AS preorder_total FROM dbo.PreorderItems WHERE reservation_id = @resId');
-            const preorderTotal = Number(poQuery.recordset[0]?.preorder_total || 0);
-            const net_total = Number(reservation.deposit_amount) + Number(reservation.final_total);
-            const calculatedDiscount = Math.max(0, preorderTotal - (net_total - baseDeposit));
-
-            // Increment usage
-            await transaction.request()
-              .input('pcId', sql.Int, promoCodeId)
-              .query('UPDATE dbo.PromoCodes SET times_used = times_used + 1 WHERE promo_code_id = @pcId');
-
-            // Insert redemption record
-            await transaction.request()
-              .input('pcId', sql.Int, promoCodeId)
-              .input('pId', sql.Int, paymentId)
-              .input('cId', sql.Int, reservation.customer_id || null)
-              .input('discount', sql.Decimal(12, 2), calculatedDiscount)
-              .query(`
-                  INSERT INTO dbo.PromotionRedemptions (promo_code_id, payment_id, customer_id, discount_amount, redeemed_at)
-                  VALUES (@pcId, @pId, @cId, @discount, SYSDATETIME())
-                `);
-          }
+          // Insert redemption record
+          await transaction.request()
+            .input('pcId', sql.Int, promoCodeId)
+            .input('pId', sql.Int, paymentId)
+            .input('cId', sql.Int, reservation.customer_id || null)
+            .input('discount', sql.Decimal(12, 2), calculatedDiscount)
+            .query(`
+                INSERT INTO dbo.PromotionRedemptions (promo_code_id, payment_id, customer_id, discount_amount, redeemed_at)
+                VALUES (@pcId, @pId, @cId, @discount, SYSDATETIME())
+              `);
         }
-
-        // c. Update existing Orders with order_type = 'Preorder' to Paid (if any created from route)
-        await transaction.request()
-          .input('resId', sql.Int, reservation.reservation_id)
-          .query(`
-            UPDATE dbo.Orders 
-            SET order_status = 'Paid', 
-                amount_paid = total_amount, 
-                updated_at = SYSDATETIME()
-            WHERE reservation_id = @resId AND order_type = 'Preorder' AND order_status = 'Open'
-          `);
 
         // d. Insert into dbo.AuditLogs
         await transaction.request()
@@ -399,18 +448,21 @@ export const processBankTransfer = async (req, res) => {
 
         if (order.order_status === 'Paid') {
           await transaction.rollback();
+          if (req.verifiedOnlineRounding) {
+            return res.status(409).json({ success:false, code:'ORDER_ALREADY_PAID', message:'Order is already paid.' });
+          }
           return res.status(200).json({ success: true, message: 'Webhook received, order is already Paid' });
         }
         if (order.order_status === 'Cancelled') {
           await transaction.rollback();
-          return res.status(409).json({success:false,message:'Order is cancelled.'});
+          return res.status(409).json({success:false,code:'ORDER_CLOSED',message:'Order is cancelled.'});
         }
 
         const receivedAmount = Number(transferAmount) || 0;
-        let outstandingAmount = Math.max(
-          0,
-          Number(order.total_amount || 0) - Number(order.amount_paid || 0)
-        );
+        const { recordset: [splitBalance] } = await transaction.request()
+          .input('id', sql.Int, orderId).query(paidSplitsSql);
+        const paidSplits = Number(splitBalance.paid);
+        let outstandingAmount = orderOutstanding(order, paidSplits);
 
         // Set only by the verified VNPAY adapter, never from request body.
         // Recheck under the order lock; permit only a sub-dong currency rounding.
@@ -420,20 +472,23 @@ export const processBankTransfer = async (req, res) => {
               receivedAmount!==rounding.paymentAmount || !Number.isInteger(receivedAmount) ||
               Math.abs(outstandingAmount-receivedAmount)>=1) {
             await transaction.rollback();
-            return res.status(409).json({success:false,message:'VNPAY bill amount changed.'});
+            return res.status(409).json({success:false,code:'BILL_AMOUNT_CHANGED',message:'Bill amount changed.'});
           }
           if (outstandingAmount!==receivedAmount) {
             await transaction.request().input('id',sql.Int,orderId)
-              .input('total',sql.Decimal(12,2),Number(order.amount_paid || 0)+receivedAmount)
+              .input('total',sql.Decimal(12,2),Number(order.amount_paid || 0)+paidSplits+receivedAmount)
               .query('UPDATE dbo.Orders SET total_amount=@total WHERE order_id=@id');
           }
           outstandingAmount=receivedAmount;
         }
 
         if (receivedAmount + 0.009 < outstandingAmount) {
-          await transaction.rollback();
-          console.warn(`[SePay Webhook] Insufficient funds transferred for order ${orderId}. Expected: ${outstandingAmount}, Received: ${transferAmount}`);
-          return res.status(200).json({ success: true, message: 'Insufficient funds received' });
+          await recordTransferForReview(transaction, order, {
+            reference: String(referenceCode), amount: receivedAmount,
+            expectedAmount: outstandingAmount, reason: 'insufficient_amount',
+          });
+          await transaction.commit();
+          return res.json({ success: true, code: 'ORDER_TRANSFER_REVIEW_REQUIRED', message: 'Transfer requires manual reconciliation.' });
         }
 
         // Update the order status and amount paid
@@ -441,23 +496,24 @@ export const processBankTransfer = async (req, res) => {
           .input('orderId', sql.Int, orderId)
           .input('orderStatus', sql.VarChar, 'Paid')
           .input('amountPaid', sql.Decimal(12, 2), transferAmount)
+          .input('paidSplits', sql.Decimal(12, 2), paidSplits)
           .query(`
             UPDATE dbo.Orders 
             SET order_status = @orderStatus, 
-                amount_paid = amount_paid + @amountPaid, 
+                amount_paid = amount_paid + @paidSplits + @amountPaid,
                 updated_at = SYSDATETIME()
             WHERE order_id = @orderId
           `);
 
-        // A merged party is one bill: release every assigned table together.
-        const releasedTableIds = await releaseTableGroupForPayment({
+        const releaseParty = !(await countOtherUnpaidBills(transaction, { orderId, tableId:order.table_id, reservationId:order.reservation_id }));
+        const releasedTableIds = releaseParty ? await releaseTableGroupForPayment({
           transaction,
           tableId: order.table_id,
           reservationId: order.reservation_id,
-        });
+        }) : [];
 
         // 1b. Close the active TableOccupancySession (fire-and-forget within transaction)
-        if (order.table_id) {
+        if (releaseParty && order.table_id) {
           try {
             await closeOccupancySession({
               transaction,
@@ -474,21 +530,21 @@ export const processBankTransfer = async (req, res) => {
 
         // 2. Clear every active table-ordering session for this completed bill.
         // A reservation may have more than one QR scan/browser session.
-        const closedQrSessionIds = await closeQrSessionsForCheckout({
+        const closedQrSessionIds = releaseParty ? await closeQrSessionsForCheckout({
           transaction,
           tableId: order.table_id,
           reservationId: order.reservation_id,
-        });
+        }) : [];
 
         // 3. & 4. Update Reservation to Completed & Insert Timeline
-        if (order.reservation_id) {
+        if (releaseParty && order.reservation_id) {
           await transaction.request()
             .input('resId', sql.Int, order.reservation_id)
             .query(`
               UPDATE dbo.Reservations
               SET reservation_status = N'Completed',
                   updated_at = SYSDATETIME()
-              WHERE reservation_id = @resId
+              WHERE reservation_id = @resId AND reservation_status IN (N'Dining', N'Pending Payment')
             `);
 
           await transaction.request()
@@ -522,7 +578,7 @@ export const processBankTransfer = async (req, res) => {
           .input('targetId', sql.Int, orderId)
           .input('oldValue', sql.VarChar, JSON.stringify({ table_status: 'Occupied' }))
           .input('newValue', sql.VarChar, JSON.stringify({
-            table_status: 'Cleaning',
+            table_status: releaseParty ? 'Cleaning' : 'Occupied',
             order_status: 'Paid',
             transactionRef: referenceCode,
             releaseTrigger: 'OnlinePayment',
@@ -561,7 +617,7 @@ export const processBankTransfer = async (req, res) => {
           for (const tableId of releasedTableIds) {
             io.to("room:staff").to("room:manager").emit("table:status_changed", { tableId, status: 'Cleaning', reservation_id: order.reservation_id ?? null });
           }
-          if (order.reservation_id) {
+          if (releaseParty && order.reservation_id) {
             io.to('room:staff').to('room:manager').emit('reservation:status_changed', {
               reservation_id: order.reservation_id,
               id: order.reservation_id,
@@ -573,7 +629,7 @@ export const processBankTransfer = async (req, res) => {
           if (order.qr_session_id) {
             io.to(`session_${order.qr_session_id}`).emit('PAYMENT_STATUS_CHANGED', payload);
             io.to(`session_${order.qr_session_id}`).emit('QR_SESSION_PAYMENT_COMPLETED', payload);
-            io.to(`session_${order.qr_session_id}`).emit('table:status_changed', { tableId: order.table_id, status: 'Cleaning', table_status: 'Cleaning' });
+            if (releaseParty) io.to(`session_${order.qr_session_id}`).emit('table:status_changed', { tableId: order.table_id, status: 'Cleaning', table_status: 'Cleaning' });
           }
           for (const sessionId of closedQrSessionIds) {
             io.to(`session_${sessionId}`).emit('TABLE_SESSION_CLEARED', {
@@ -681,9 +737,9 @@ export const requestCashOnDelivery = async (req, res) => {
  */
 export const confirmCashPaymentStaff = async (req, res) => {
   try {
-    const { orderId } = req.body;
+    const orderId = Number(req.body?.orderId);
     
-    if (!orderId) {
+    if (!Number.isSafeInteger(orderId) || orderId < 1 || orderId > 2147483647) {
       return res.status(400).json({ success: false, message: 'Order ID is required' });
     }
 
@@ -692,6 +748,7 @@ export const confirmCashPaymentStaff = async (req, res) => {
     await transaction.begin();
 
     try {
+      await lockOrderParty(transaction, orderId);
       const orderRes = await transaction.request()
         .input('orderId', sql.Int, orderId)
         .query('SELECT total_amount, amount_paid, order_status, reservation_id, table_id, qr_session_id FROM dbo.Orders WITH (UPDLOCK, ROWLOCK) WHERE order_id = @orderId');
@@ -703,61 +760,62 @@ export const confirmCashPaymentStaff = async (req, res) => {
 
       const order = orderRes.recordset[0];
 
-      if (['Paid', 'Cancelled'].includes(order.order_status) || Number(order.amount_paid) > 0) {
+      if (['Paid', 'Cancelled'].includes(order.order_status)) {
         await transaction.rollback();
         return res.status(409).json({ success: false, message: 'This order is closed or has an existing payment.' });
       }
 
-      // Insert into Payments table to ensure it appears in Revenue
-      const pmRes = await transaction.request()
-        .query(`SELECT payment_method_id FROM dbo.PaymentMethods WHERE method_name = N'Cash'`);
-      const paymentMethodId = pmRes.recordset.length > 0 ? pmRes.recordset[0].payment_method_id : 1;
+      const { recordset: [splits] } = await transaction.request().input('id',sql.Int,orderId).query(paidSplitsSql);
+      const cashReceived = orderOutstanding(order, splits.paid);
+      const effectiveTableId = Number(order.table_id);
+      const releaseParty = !(await countOtherUnpaidBills(transaction, { orderId, tableId:effectiveTableId, reservationId:order.reservation_id }));
 
-      await transaction.request()
-        .input('orderId', sql.Int, orderId)
-        .input('resId', sql.Int, order.reservation_id || null)
-        .input('pmId', sql.TinyInt, paymentMethodId)
-        .input('amountPaid', sql.Decimal(12, 2), order.total_amount)
-        .input('staffId', sql.Int, req.user?.user_id || req.user?.id || null)
-        .query(`
-          INSERT INTO dbo.Payments (order_id, reservation_id, payment_method_id, amount_paid, change_given, payment_status, processed_by_staff_id, paid_at, created_at, updated_at)
-          VALUES (@orderId, @resId, @pmId, @amountPaid, 0, N'Completed', @staffId, SYSDATETIME(), SYSDATETIME(), SYSDATETIME())
-        `);
+      // Only the cash collected now creates a new payment record.
+      if (cashReceived > 0) {
+        const pmRes = await transaction.request()
+          .query(`SELECT payment_method_id FROM dbo.PaymentMethods WHERE method_name = N'Cash'`);
+        const paymentMethodId = pmRes.recordset.length > 0 ? pmRes.recordset[0].payment_method_id : 1;
+
+        await transaction.request()
+          .input('orderId', sql.Int, orderId)
+          .input('resId', sql.Int, order.reservation_id || null)
+          .input('pmId', sql.TinyInt, paymentMethodId)
+          .input('amountPaid', sql.Decimal(12, 2), cashReceived)
+          .input('staffId', sql.Int, req.user?.user_id || req.user?.id || null)
+          .query(`
+            INSERT INTO dbo.Payments (order_id, reservation_id, payment_method_id, amount_paid, change_given, payment_status, processed_by_staff_id, paid_at, created_at, updated_at)
+            VALUES (@orderId, @resId, @pmId, @amountPaid, 0, N'Completed', @staffId, SYSDATETIME(), SYSDATETIME(), SYSDATETIME())
+          `);
+      }
 
       // Update Order status
       await transaction.request()
         .input('orderId', sql.Int, orderId)
-        .input('amountPaid', sql.Decimal(10, 2), order.total_amount)
+        .input('amountPaid', sql.Decimal(12, 2), order.total_amount)
         .query(`
           UPDATE dbo.Orders 
           SET order_status = 'Paid', amount_paid = @amountPaid
           WHERE order_id = @orderId
         `);
 
-      const effectiveTableId = Number(order.table_id);
       let releasedTableIds = [];
-      if (effectiveTableId) {
+      if (releaseParty && effectiveTableId) {
         releasedTableIds = await releaseTableGroupForPayment({
           transaction,
           tableId: effectiveTableId,
           reservationId: order.reservation_id,
         });
 
-        // Close active occupancy session
-        try {
-          await closeOccupancySession({
-            transaction,
-            tableId: effectiveTableId,
-            reservationId: order.reservation_id,
-            releaseTrigger: 'StaffCashConfirm',
-            releasedByStaffId: req.user?.user_id || req.user?.id || null,
-          });
-        } catch (sessionErr) {
-          console.warn('[confirmCashPaymentStaff] closeOccupancySession failed (non-fatal):', sessionErr.message);
-        }
+        await closeOccupancySession({
+          transaction,
+          tableId: effectiveTableId,
+          reservationId: order.reservation_id,
+          releaseTrigger: 'StaffCashConfirm',
+          releasedByStaffId: req.user?.user_id || req.user?.id || null,
+        });
       }
 
-      const closedQrSessionIds = effectiveTableId
+      const closedQrSessionIds = releaseParty && effectiveTableId
         ? await closeQrSessionsForCheckout({
           transaction,
           tableId: effectiveTableId,
@@ -765,14 +823,16 @@ export const confirmCashPaymentStaff = async (req, res) => {
         })
         : [];
 
-      if (order.reservation_id) {
-        await transaction.request()
+      let completedReservation = false;
+      if (releaseParty && order.reservation_id) {
+        const result = await transaction.request()
           .input('resId', sql.Int, order.reservation_id)
           .query(`
             UPDATE dbo.Reservations 
-            SET reservation_status = 'Completed' 
-            WHERE reservation_id = @resId AND reservation_status != 'Completed'
+            SET reservation_status = N'Completed', checked_out_at = SYSDATETIME(), updated_at = SYSDATETIME()
+            WHERE reservation_id = @resId AND reservation_status IN (N'Dining', N'Pending Payment')
           `);
+        completedReservation = result.rowsAffected[0] > 0;
       }
 
       // Insert into AuditLogs with STAFF_CASH_CONFIRM_RELEASE action
@@ -780,15 +840,15 @@ export const confirmCashPaymentStaff = async (req, res) => {
       const staffUserId = req.user?.user_id || req.user?.id || null;
       await transaction.request()
         .input('userId',    sql.Int,             staffUserId)
-        .input('actionName',sql.NVarChar(100),   'STAFF_CASH_CONFIRM_RELEASE')
+        .input('actionName',sql.NVarChar(100),   releasedTableIds.length ? 'STAFF_CASH_CONFIRM_RELEASE' : 'PAYMENT_CONFIRMED')
         .input('targetTable',sql.NVarChar(128),  'Orders')
         .input('targetId',  sql.Int,             orderId)
         .input('oldValue',  sql.NVarChar(sql.MAX), JSON.stringify({ table_status: 'Occupied' }))
         .input('newVal',    sql.NVarChar(sql.MAX), JSON.stringify({
-          table_status: 'Cleaning',
+          table_status: releasedTableIds.length ? 'Cleaning' : 'Occupied',
           staffId: staffUserId,
           staffName,
-          amountPaid: order.total_amount,
+          amountPaid: cashReceived,
           method: 'Cash on Delivery',
           tableId: effectiveTableId,
           releaseTrigger: 'StaffCashConfirm',
@@ -801,7 +861,7 @@ export const confirmCashPaymentStaff = async (req, res) => {
       await transaction.commit();
 
       try {
-        await handlePostCheckoutSuccess(orderId, order.total_amount);
+        await handlePostCheckoutSuccess(orderId, cashReceived);
       } catch (receiptErr) {
         console.error('[confirmCashPaymentStaff] Failed to process post-checkout success tasks:', receiptErr);
       }
@@ -819,7 +879,7 @@ export const confirmCashPaymentStaff = async (req, res) => {
             reason: 'payment_completed',
           });
         }
-        if (order.reservation_id) {
+        if (completedReservation) {
           io.to('room:staff').to('room:manager').emit('reservation:status_changed', {
             reservation_id: order.reservation_id,
             id: order.reservation_id,
@@ -829,13 +889,14 @@ export const confirmCashPaymentStaff = async (req, res) => {
         }
       }
 
-      return res.json({ success: true, message: 'Payment confirmed' });
+      return res.json({ success: true, message: 'Payment confirmed', table_released: releasedTableIds.length > 0,
+        table_ids: releasedTableIds, amount_paid: cashReceived });
     } catch (err) {
       await transaction.rollback();
       throw err;
     }
   } catch (error) {
     console.error('confirmCashPaymentStaff Error:', error);
-    return res.status(500).json({ success: false, message: 'Server error' });
+    return res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Server error' });
   }
 };

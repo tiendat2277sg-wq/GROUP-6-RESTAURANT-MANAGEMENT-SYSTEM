@@ -7,6 +7,7 @@ import TableBoard from './choose-table/TableBoard.jsx';
 import BookingAlerts from './choose-time/BookingAlerts.jsx';
 import { validateTableCapacity } from '../utils/validateTableCapacity';
 import { isOmakaseAreaName } from '../utils/omakasePolicy.js';
+import { isValidVietnamPhone } from '@/features/auth/utils/authHelpers.js';
 import '../styles/ReservationDetails.css';
 
 const STEPS = ['Details', 'Summary', 'Payment', 'Confirmed'];
@@ -684,7 +685,7 @@ export default function ReservationDetails({
 
   const getMaxDateString = () => {
     const d = new Date();
-    d.setFullYear(d.getFullYear() + 1);
+    d.setDate(d.getDate() + 90);
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
@@ -1059,8 +1060,8 @@ export default function ReservationDetails({
 
     if (!form.phone || !form.phone.trim()) {
       newErrors.phone = "Please enter your phone number.";
-    } else if (!/^[+]?[\d\s().-]{7,15}$/.test(form.phone.trim())) {
-      newErrors.phone = "Invalid phone number (must be 7 to 15 digits).";
+    } else if (!isValidVietnamPhone(form.phone)) {
+      newErrors.phone = "Enter a valid 10-digit phone number.";
     }
 
     if (!form.email || !form.email.trim()) {

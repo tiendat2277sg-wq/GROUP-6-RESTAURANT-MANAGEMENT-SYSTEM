@@ -53,6 +53,7 @@ const AdminSystemSettingsPage = lazy(() => import("@/features/admin-dashboard/pa
 const AdminRolesPage = lazy(() => import("@/features/admin-dashboard/pages/Roles"));
 const AdminAnalyticsPage = lazy(() => import("@/features/admin-dashboard/pages/Analytics"));
 const AdminFloorPlanConfigPage = lazy(() => import("@/features/admin-dashboard/pages/FloorPlanSetup"));
+const AdminKdsDevicesPage = lazy(() => import("@/features/admin-dashboard/pages/KdsDevicesPage"));
 const LandingPage = lazy(() => import("@/pages/public/LandingPage"));
 const QrScanPage = lazy(() => import("@/pages/public/QrScanPage.jsx"));
 const CustomerCheckout = lazy(() => import("@/features/payment/pages/CustomerCheckout.jsx"));
@@ -405,6 +406,7 @@ function App() {
               <Route path="settings/restaurant" element={<Navigate to="/admin/settings/system" replace />} />
               <Route path="settings/system" element={<AdminSystemSettingsPage />} />
               <Route path="settings/floor-plan" element={<AdminFloorPlanConfigPage />} />
+              <Route path="settings/kds-devices" element={<AdminKdsDevicesPage />} />
             </Route>
           </Route>
           <Route element={<RequireRole allowedRoles={['Manager', 'Admin']} />}>
@@ -421,7 +423,7 @@ function App() {
               }
             />
           </Route>
-          <Route element={<RequireRole allowedRoles={['Restaurant Staff']} />}>
+          <Route element={<RequireRole allowedRoles={['Restaurant Staff', 'Manager', 'Admin']} />}>
             <Route
               path="/staff/*"
               element={

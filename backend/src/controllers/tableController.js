@@ -1,8 +1,8 @@
 import sql from '../sql-driver.js';
 import { createDbRequest } from "../db.js";
 import crypto from "crypto";
-import { sweepNoShows } from "../services/noShowSweeper.js";
-import { sweepTableAssignmentFinalization } from "../services/tableAssignmentFinalizer.js";
+import { isOmakaseAreaName } from "../utils/areaDishPolicy.js";
+import { OMAKASE_SEAT_CODES } from "../utils/omakaseAreaSeeder.js";
 
 const TABLE_STATUSES = new Set([
   "Available",
@@ -231,9 +231,6 @@ export async function getNextTableNumber(req, res) {
 
 export async function listFilteredTables(req, res) {
   try {
-    await sweepNoShows().catch((err) => console.error("[listFilteredTables] Auto sweep failed:", err.message));
-    await sweepTableAssignmentFinalization().catch((err) => console.error("[listFilteredTables] Assignment sweep failed:", err.message));
-
     const search = String(req.query.search ?? "").trim();
     const areaIdRaw = req.query.area_id;
     const statuses = parseStatusFilter(req.query.statuses);
@@ -481,6 +478,10 @@ export async function createTable(req, res) {
       return jsonError(res, "Area not found or inactive.", 404);
     }
 
+    if (isOmakaseAreaName(area.area_name) || OMAKASE_SEAT_CODES.includes(tableNumber.toUpperCase())) {
+      return jsonError(res, "The Omakase counter has eight fixed single seats.", 409);
+    }
+
     // --- Capacity Limit Check ---
     const limitRequest = await createDbRequest();
     limitRequest.input("areaId", sql.SmallInt, areaId);
@@ -577,6 +578,9 @@ export async function createTable(req, res) {
 }
 
 export async function createVirtualTable(req, res) {
+  // Disabled on purpose: merging must use EXISTING tables of the same area, never create extra tables.
+  return jsonError(res, "Virtual tables are no longer supported. Merge existing tables of the same area instead.", 410);
+  // eslint-disable-next-line no-unreachable
   try {
     const areaId = req.body?.area_id ? Number(req.body.area_id) : 1;
     const capacity = req.body?.capacity ? Number(req.body.capacity) : 4;
@@ -716,35 +720,20 @@ export async function updateTable(req, res) {
     const oldTableRequest = await createDbRequest();
     oldTableRequest.input("tableId", sql.SmallInt, tableId);
     const oldTableResult = await oldTableRequest.query(
-      `SELECT t.table_status, a.area_name AS old_area_name
+      `SELECT t.table_status, t.table_number, t.area_id, a.area_name AS old_area_name
          FROM dbo.RestaurantTables t
          LEFT JOIN dbo.RestaurantAreas a ON a.area_id = t.area_id
         WHERE t.table_id = @tableId`
     );
-    const oldTableStatus = oldTableResult.recordset[0]?.table_status || "Unknown";
+    const oldTable = oldTableResult.recordset[0];
+    if (!oldTable) return jsonError(res, "Table not found.", 404);
+    const oldTableStatus = oldTable.table_status;
 
-    // Omakase tables only serve Omakase menus; moving a table across that line while it still has
-    // upcoming or active bookings would break those bookings (menu, 2h30 seating, overtime fee).
-    const wasOmakase = /omakase/i.test(String(oldTableResult.recordset[0]?.old_area_name || ""));
-    const willBeOmakase = /omakase/i.test(String(area.area_name || ""));
-    if (wasOmakase !== willBeOmakase) {
-      const busyRequest = await createDbRequest();
-      busyRequest.input("tableId", sql.SmallInt, tableId);
-      const busy = await busyRequest.query(
-        `SELECT TOP 1 r.reservation_id
-           FROM dbo.ReservationTables rt
-           JOIN dbo.Reservations r ON r.reservation_id = rt.reservation_id
-          WHERE rt.table_id = @tableId
-            AND r.reservation_end_at > SYSDATETIME()
-            AND r.reservation_status NOT IN (N'Completed', N'Cancelled', N'No Show');`
-      );
-      if (busy.recordset[0]) {
-        return jsonError(
-          res,
-          "This table has upcoming or active reservations, so it cannot be moved into or out of the Omakase Area. Wait until they finish or reassign them first.",
-          409
-        );
-      }
+    const wasOmakase = isOmakaseAreaName(oldTable.old_area_name) || OMAKASE_SEAT_CODES.includes(oldTable.table_number.toUpperCase());
+    const willBeOmakase = isOmakaseAreaName(area.area_name) || OMAKASE_SEAT_CODES.includes(tableNumber.toUpperCase());
+    if ((wasOmakase || willBeOmakase) &&
+        (!wasOmakase || areaId !== oldTable.area_id || tableNumber !== oldTable.table_number || capacity !== 1)) {
+      return jsonError(res, "An Omakase seat must keep its code, area and single-guest capacity.", 409);
     }
 
     const updateRequest = await createDbRequest();
@@ -819,7 +808,14 @@ export async function deleteTable(req, res) {
     deleteRequest.input("tableId", sql.SmallInt, tableId);
 
     const deleteResult = await deleteRequest.query(
-      `DELETE FROM dbo.RestaurantTables WHERE table_id = @tableId;`
+      `IF EXISTS (
+         SELECT 1 FROM dbo.RestaurantTables t
+         JOIN dbo.RestaurantAreas a ON a.area_id = t.area_id
+         WHERE t.table_id = @tableId
+           AND (a.area_name LIKE N'%omakase%' OR t.table_number IN (${OMAKASE_SEAT_CODES.map((code) => `N'${code}'`).join(", ")}))
+       )
+         THROW 51006, 'Omakase seats are fixed. Mark the seat Inactive instead.', 1;
+       DELETE FROM dbo.RestaurantTables WHERE table_id = @tableId;`
     );
 
     if (deleteResult.rowsAffected[0] === 0) {
@@ -837,6 +833,9 @@ export async function deleteTable(req, res) {
       message: "Table deleted successfully",
     });
   } catch (error) {
+    if (error?.number === 51006) {
+      return jsonError(res, "Omakase seats are fixed. Mark the seat Inactive instead.", 409);
+    }
     const isConstraintViolation = error?.number === 547 || (error?.originalError && error.originalError.number === 547);
     if (isConstraintViolation) {
       return jsonError(res, "Cannot delete table because it has historical data (reservations, orders, etc.). Please mark it as Inactive instead.", 409);

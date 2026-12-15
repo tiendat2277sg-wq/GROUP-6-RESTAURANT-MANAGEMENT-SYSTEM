@@ -1,5 +1,6 @@
 import sql from '../sql-driver.js';
 import { getRawPool } from "../db.js";
+import { areTablesAdjacent } from "../utils/tableAdjacency.js";
 
 // Helper to get socket io
 function getIo(req) {
@@ -57,6 +58,20 @@ export async function mergeTables(req, res) {
     // 2. Business Rules Validation
     if (source.area_id !== target.area_id) {
       throw new Error("Tables must be in the exact same area to merge.");
+    }
+    if (/omakase/i.test(String(source.area_name || ""))) {
+      throw new Error("Omakase counter seats cannot be merged.");
+    }
+    if (!["kitchen view", "standard area", "window area"].includes(String(source.area_name || "").trim().toLowerCase())) {
+      throw new Error("Tables in this area cannot be merged.");
+    }
+    {
+      const reqArea = new sql.Request(transaction);
+      reqArea.input("areaId", sql.Int, source.area_id);
+      const areaRows = await reqArea.query("SELECT table_id, table_number FROM dbo.RestaurantTables WHERE area_id = @areaId");
+      if (areTablesAdjacent(areaRows.recordset, source.table_id, target.table_id) === false) {
+        throw new Error("Only tables next to each other on the floor plan can be merged.");
+      }
     }
     const getPrefix = (num) => String(num).split("-")[0];
     if ((source.is_counter || target.is_counter) && getPrefix(source.table_number) !== getPrefix(target.table_number)) {
@@ -191,7 +206,7 @@ export async function unmergeTable(req, res) {
     const reqGet = new sql.Request(transaction);
     reqGet.input("tableId", sql.SmallInt, table_id);
     const tablesResult = await reqGet.query(`
-      SELECT table_id, table_status, merged_into_table_id
+      SELECT table_id, table_number, table_status, merged_into_table_id
       FROM dbo.RestaurantTables WITH (UPDLOCK, ROWLOCK)
       WHERE table_id = @tableId OR merged_into_table_id = @tableId;
     `);
@@ -233,6 +248,22 @@ export async function unmergeTable(req, res) {
     `);
 
     await transaction.commit();
+
+    // Old versions created "virtual" helper tables (K-01-V1, V-01...) when merging. They must not stay on the
+    // floor plan after a split, so remove them now; if something still references them, just deactivate.
+    const isVirtualName = (n) => /(^V-\d+$)|(-V\d+$)/.test(String(n || ""));
+    for (const child of children.filter((c) => isVirtualName(c.table_number))) {
+      try {
+        await pool.request().input("id", sql.SmallInt, child.table_id)
+          .query("DELETE FROM dbo.RestaurantTables WHERE table_id = @id AND merged_into_table_id IS NULL;");
+      } catch (cleanupErr) {
+        console.warn(`Could not delete virtual table ${child.table_number}:`, cleanupErr.message);
+        try {
+          await pool.request().input("id", sql.SmallInt, child.table_id)
+            .query("UPDATE dbo.RestaurantTables SET table_status = N'Inactive' WHERE table_id = @id;");
+        } catch { /* ignore */ }
+      }
+    }
 
     const io = getIo(req);
     if (io) {

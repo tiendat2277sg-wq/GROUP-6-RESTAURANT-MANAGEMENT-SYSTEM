@@ -12,7 +12,8 @@ export function normalizePhone(value) {
 
 export function isValidVietnamPhone(value) {
   const digits = normalizePhone(value);
-  return /^\d{10,11}$/.test(digits);
+  // Vietnam mobile numbers are exactly 10 digits and start with 0.
+  return /^0\d{9}$/.test(digits);
 }
 
 export function parseDateOfBirth(value) {
@@ -55,7 +56,7 @@ export function validateRegisterPayload(body) {
   else if (!isValidEmail(email)) errors.email = "Enter a valid email address.";
   if (!phoneNumber) errors.phoneNumber = "Phone number is required.";
   else if (!isValidVietnamPhone(phoneNumber)) {
-    errors.phoneNumber = "Phone number must be 10–11 digits.";
+    errors.phoneNumber = "Enter a valid 10-digit phone number.";
   }
   if (!dateOfBirth) errors.dateOfBirth = "Date of birth is required.";
   else if (!parseDateOfBirth(dateOfBirth)) {
@@ -88,7 +89,7 @@ export function validatePhoneUpdatePayload(body) {
   if (!phoneNumber) {
     errors.phoneNumber = "Phone number is required.";
   } else if (!isValidVietnamPhone(phoneNumber)) {
-    errors.phoneNumber = "Enter a valid phone number (10–11 digits).";
+    errors.phoneNumber = "Enter a valid 10-digit phone number.";
   }
 
   return {
@@ -144,7 +145,7 @@ export function validateProfilePayload(body, { partial = false } = {}) {
     }
   }
   if ((present("phone") || present("phoneNumber")) && phoneNumber && !isValidVietnamPhone(phoneNumber)) {
-    errors.phoneNumber = "Enter a valid phone number (10–11 digits).";
+    errors.phoneNumber = "Enter a valid 10-digit phone number.";
   }
   if (hasDateOfBirth && dateOfBirth) {
     if (!parseDateOfBirth(dateOfBirth)) {

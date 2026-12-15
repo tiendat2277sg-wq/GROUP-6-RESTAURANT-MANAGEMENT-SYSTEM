@@ -14,7 +14,11 @@
 import pool, { getRawPool } from "../db.js";
 import sql from '../sql-driver.js';
 import { assertItemsAllowedForTables, assertSameSeatingKind, PolicyError, sendPolicyError } from "../utils/areaDishPolicy.js";
-import { getIO } from "../socket.js";
+import { canHoldReservationTables } from "../utils/reservationTableLock.js";
+import { sqlLocalDateTime } from "../utils/sqlLocalDateTime.js";
+import { priceUpgrade } from "../services/customerPaymentIntents.js";
+import { queueRejectedUpgradeRefund } from "../services/refundService.js";
+import { getIO, userRoom } from "../socket.js";
 
 import { sendBookingConfirmationEmail, sendBookingEditedEmail, sendManagerCancelledEmail, sendEditConfirmedEmail, sendEditRejectedEmail } from "../email.js";
 import { updateReservationStatus } from "../services/reservationStateService.js";
@@ -73,15 +77,12 @@ export const getPendingReservations = async (req, res) => {
   }
 };
 
-import { sweepNoShows } from "../services/noShowSweeper.js";
 
 // ============================================================================
 // GET /api/manager/reservations/all
 // ============================================================================
 export const getAllReservations = async (req, res) => {
   try {
-    await sweepNoShows().catch((err) => console.error("[getAllReservations] Auto sweep failed:", err.message));
-
     const { page = 1, limit = 20, search = "", status = "all", startDate, endDate } = req.query;
     const pageNum = parseInt(page, 10) || 1;
     const limitNum = parseInt(limit, 10) || 20;
@@ -405,6 +406,8 @@ export const confirmReservation = async (req, res) => {
              r.reservation_status,
              r.customer_id,
              r.guest_count,
+             r.deposit_amount,
+             (SELECT COALESCE(SUM(p.amount_paid-p.change_given),0) FROM dbo.Payments p WHERE p.reservation_id=r.reservation_id AND p.order_id IS NULL AND p.payment_status=N'Completed') AS deposit_paid,
              r.special_request,
              r.preferred_area_id,
              r.reservation_start_at,
@@ -442,6 +445,11 @@ export const confirmReservation = async (req, res) => {
       });
     }
 
+
+    if (!(Number(reservation.deposit_amount) > 0) || Number(reservation.deposit_paid) < Number(reservation.deposit_amount)) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: "A paid deposit is required before confirming a reservation." });
+    }
 
     // 2. Validate tables (if provided)
     let tableRows = [];
@@ -1295,7 +1303,7 @@ export const cancelReservationByManager = async (req, res) => {
 // ============================================================================
 export const resolveEditRequest = async (req, res) => {
   const reservationId = parseInt(req.params.id, 10);
-  const managerId = req.managerId || req.userId;
+  const managerId = req.managerId || req.userId || req.user?.user_id;
   const { decision, reject_reason } = req.body || {};
 
   if (!Number.isFinite(reservationId) || reservationId <= 0) {
@@ -1325,7 +1333,7 @@ export const resolveEditRequest = async (req, res) => {
         COALESCE(ua.full_name,  r.contact_name,  N'Guest') AS customer_name,
         COALESCE(ua.email,      r.contact_email, N'')      AS customer_email,
         COALESCE(ua.phone,      r.contact_phone, N'')      AS customer_phone
-      FROM dbo.Reservations r
+      FROM dbo.Reservations r WITH (UPDLOCK, ROWLOCK)
       LEFT JOIN dbo.UserAccounts ua ON r.customer_id = ua.user_id
       WHERE r.reservation_id = @resId
     `);
@@ -1340,12 +1348,18 @@ export const resolveEditRequest = async (req, res) => {
       await transaction.rollback();
       return res.status(409).json({ success: false, message: "No pending edit request on this reservation." });
     }
+    if (reservation.reservation_status !== RESERVATION_STATUS.AWAIT_CHECK_IN) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: "Only reservations awaiting check-in can be changed." });
+    }
 
     // Parse the pending changes JSON
     let pendingChanges = {};
     try { pendingChanges = JSON.parse(reservation.pending_changes_json || "{}"); } catch (_) { }
 
     const isConfirm = decision.toLowerCase() === "confirm";
+    const newTableIds = Array.isArray(pendingChanges.table_ids) ? pendingChanges.table_ids.map(Number) : [];
+    let oldTableIds = [];
 
     if (isConfirm) {
       if (reservation.request_type === "cancel") {
@@ -1358,7 +1372,7 @@ export const resolveEditRequest = async (req, res) => {
           toStatus: RESERVATION_STATUS.CANCELLED,
           staffId: managerId,
           auditAction: "MANAGER_RESOLVE_CANCEL_REQUEST",
-          extraUpdates: `, has_pending_request = 0, pending_changes_json = NULL, request_type = NULL, resolved_at = SYSDATETIME(), resolved_by = ${managerId}, cancelled_at = SYSDATETIME(), cancel_reason = N'${cancelReasonStr}'`
+          extraUpdates: `, pending_changes_json = NULL, request_type = NULL, resolved_at = SYSDATETIME(), resolved_by = ${managerId}, cancelled_at = SYSDATETIME(), cancel_reason = N'${cancelReasonStr}'`
         });
 
         // Release tables
@@ -1370,10 +1384,59 @@ export const resolveEditRequest = async (req, res) => {
         `);
       } else {
         // ── CONFIRM EDIT REQUEST ────────────────────────────────────────────
+        const start = new Date(pendingChanges.reservation_start_at ?? reservation.reservation_start_at);
+        const end = new Date(pendingChanges.reservation_end_at ?? reservation.reservation_end_at);
+        if (pendingChanges.table_ids?.length || pendingChanges.reservation_start_at || pendingChanges.reservation_end_at || pendingChanges.guest_count) {
+          const tablesRequest = transaction.request().input("resId", sql.Int, reservationId);
+          const { recordset: assigned } = await tablesRequest.query(
+            "SELECT table_id FROM dbo.ReservationTables WHERE reservation_id = @resId"
+          );
+          const tableIds = pendingChanges.table_ids?.length ? pendingChanges.table_ids.map(Number) : assigned.map(row => row.table_id);
+          const seatRequest = transaction.request().input("tableIds", sql.NVarChar(sql.MAX), JSON.stringify(tableIds));
+          const { recordsets: [seatRows, settings] } = await seatRequest.query(`
+            SELECT t.table_id, t.capacity, t.area_id, a.area_name
+            FROM dbo.RestaurantTables t JOIN dbo.RestaurantAreas a ON a.area_id = t.area_id
+            WHERE a.is_active = 1 AND t.table_id IN (SELECT TRY_CAST(value AS int) FROM OPENJSON(@tableIds));
+            SELECT setting_value FROM dbo.RestaurantSettings WHERE setting_key = N'table_hold_min';
+          `);
+          const guests = Number(pendingChanges.guest_count ?? reservation.guest_count);
+          const isOmakase = seatRows.some(row => /omakase/i.test(row.area_name));
+          const capacity = seatRows.reduce((sum, row) => sum + Number(row.capacity), 0);
+          if (tableIds.length && (seatRows.length !== tableIds.length || capacity < guests || (isOmakase && tableIds.length !== guests) ||
+            !(await canHoldReservationTables(transaction, tableIds, start, end, Number(settings[0]?.setting_value) || 15, reservationId)))) {
+            await transaction.rollback();
+            return res.status(409).json({ success: false, code: "SLOT_CONFLICT", message: "The requested tables are no longer available for the party at this time." });
+          }
+          if (pendingChanges.table_ids?.length) pendingChanges.preferred_area_id = seatRows[0].area_id;
+        }
         // Build UPDATE SET clauses from pendingChanges
         const allowedFields = ["guest_count", "reservation_start_at", "reservation_end_at", "special_request", "preferred_area_id", "dining_purpose"];
         const setClauses = [];
         const reqUpdate = new sql.Request(transaction);
+        if (newTableIds.length || pendingChanges.preorder_items || pendingChanges.upgrade_payment) {
+          const { recordset: [request] } = await transaction.request().input("resId", sql.Int, reservationId).query(`
+            SELECT TOP 1 requested_by_customer_id FROM dbo.ReservationChangeRequests
+            WHERE reservation_id = @resId AND request_status IN (N'Pending', N'PendingManagerApproval') ORDER BY request_id DESC
+          `);
+          const quote = await priceUpgrade(transaction, reservationId, reservation.customer_id ?? request?.requested_by_customer_id, { ...pendingChanges });
+          const paidUpgrade = pendingChanges.upgrade_payment;
+          if (quote.upgrade_amount !== Number(paidUpgrade?.upgrade_amount ?? 0)) {
+            await transaction.rollback();
+            return res.status(409).json({ success: false, message: "The recorded upgrade payment does not match the current deposit." });
+          }
+          if (paidUpgrade) {
+            await transaction.request().input("resId", sql.Int, reservationId)
+              .input("amount", sql.Decimal(12, 2), quote.upgrade_amount)
+              .input("ref", sql.VarChar(120), paidUpgrade.transaction_ref)
+              .query(`INSERT dbo.Payments (reservation_id, payment_method_id, amount_paid, payment_status, transaction_ref, paid_at)
+                SELECT @resId, payment_method_id, @amount, N'Completed', @ref, SYSDATETIME()
+                FROM dbo.PaymentMethods
+                WHERE (method_name = N'payOS' AND @ref LIKE 'PAYOS:%') OR (payment_method_id = 3 AND @ref NOT LIKE 'PAYOS:%');`);
+          }
+          reqUpdate.input("newDeposit", sql.Decimal(12, 2), Math.max(quote.new_required_deposit, Number(quote.previous_deposit_paid)));
+          reqUpdate.input("newBalance", sql.Decimal(12, 2), quote.remaining_balance);
+          setClauses.push("deposit_amount = @newDeposit", "final_total = @newBalance");
+        }
 
         for (const [field, value] of Object.entries(pendingChanges)) {
           if (!allowedFields.includes(field)) continue;
@@ -1381,10 +1444,10 @@ export const resolveEditRequest = async (req, res) => {
             reqUpdate.input("gc_new", sql.TinyInt, parseInt(value, 10));
             setClauses.push("guest_count = @gc_new");
           } else if (field === "reservation_start_at") {
-            reqUpdate.input("rsa_new", sql.DateTime2, new Date(value));
+            reqUpdate.input("rsa_new", sql.VarChar(19), sqlLocalDateTime(new Date(value)));
             setClauses.push("reservation_start_at = @rsa_new");
           } else if (field === "reservation_end_at") {
-            reqUpdate.input("rea_new", sql.DateTime2, new Date(value));
+            reqUpdate.input("rea_new", sql.VarChar(19), sqlLocalDateTime(new Date(value)));
             setClauses.push("reservation_end_at = @rea_new");
           } else if (field === "special_request") {
             reqUpdate.input("sr_new", sql.NVarChar, String(value));
@@ -1405,7 +1468,8 @@ export const resolveEditRequest = async (req, res) => {
           toStatus: RESERVATION_STATUS.CONFIRMED,
           staffId: managerId,
           auditAction: "MANAGER_RESOLVE_REQUEST",
-          extraUpdates: `, has_pending_request = 0, pending_changes_json = NULL, request_type = NULL, resolved_at = SYSDATETIME(), resolved_by = ${managerId}`
+          allowSameStatus: true,
+          extraUpdates: `, pending_changes_json = NULL, request_type = NULL, resolved_at = SYSDATETIME(), resolved_by = ${managerId}`
         });
 
         // No need to add reservation_status or pending fields to setClauses since state machine handles it
@@ -1447,10 +1511,7 @@ export const resolveEditRequest = async (req, res) => {
         }
 
         // Handle table swap if new table_ids requested
-        const newTableIds = Array.isArray(pendingChanges.table_ids) ? pendingChanges.table_ids.map(Number) : null;
-        let oldTableIds = [];
-
-        if (newTableIds && newTableIds.length > 0) {
+        if (newTableIds.length > 0) {
           // Get current tables
           const reqOldTables = new sql.Request(transaction);
           reqOldTables.input("resId", sql.Int, reservationId);
@@ -1465,7 +1526,7 @@ export const resolveEditRequest = async (req, res) => {
             reqRelease.input("resId", sql.Int, reservationId);
             await reqRelease.query(`
               UPDATE dbo.RestaurantTables SET table_status = N'Available', updated_at = SYSDATETIME()
-              WHERE table_id IN (SELECT table_id FROM dbo.ReservationTables WHERE reservation_id = @resId)
+              WHERE table_status = N'Reserved' AND table_id IN (SELECT table_id FROM dbo.ReservationTables WHERE reservation_id = @resId)
             `);
             await reqRelease.query(`
               DELETE FROM dbo.ReservationTables WHERE reservation_id = @resId
@@ -1480,12 +1541,6 @@ export const resolveEditRequest = async (req, res) => {
             await reqInsert.query(`
               INSERT INTO dbo.ReservationTables (reservation_id, table_id, assigned_at)
               VALUES (@resId, @tid, SYSDATETIME())
-            `);
-            const reqLock = new sql.Request(transaction);
-            reqLock.input("tid", sql.Int, tid);
-            await reqLock.query(`
-              UPDATE dbo.RestaurantTables SET table_status = N'Reserved', updated_at = SYSDATETIME()
-              WHERE table_id = @tid
             `);
           }
         }
@@ -1524,7 +1579,11 @@ export const resolveEditRequest = async (req, res) => {
         }
       }
 
-      // Audit log is already handled by updateReservationStatus
+      await transaction.request().input("resId", sql.Int, reservationId).input("managerId", sql.Int, managerId).query(`
+        UPDATE dbo.ReservationChangeRequests
+        SET request_status = N'ManagerApproved', resolved_by_manager_id = @managerId, resolved_at = SYSDATETIME()
+        WHERE reservation_id = @resId AND request_status IN (N'Pending', N'PendingManagerApproval');
+      `);
 
       await transaction.commit();
 
@@ -1540,6 +1599,9 @@ export const resolveEditRequest = async (req, res) => {
             new_table_ids: newTableIds,
           };
           io.to("room:manager").to("room:staff").emit("reservation:edit_confirmed", updatePayload);
+          if (reservation.customer_id) {
+            io.to(userRoom(reservation.customer_id)).emit("reservation:request_resolved", { reservation_id: reservationId, decision: "ManagerApproved" });
+          }
           console.log("[resolveEditRequest] Emitted reservation:edit_confirmed to room:manager + room:staff");
         }
       } catch (sockErr) {
@@ -1583,13 +1645,15 @@ export const resolveEditRequest = async (req, res) => {
 
     } else {
       // ── REJECT: restore Confirmed, clear pending ───────────────────────────
+      const refund = await queueRejectedUpgradeRefund(transaction, { reservationId, managerId });
       await updateReservationStatus({
         connection: transaction,
         reservationId,
         toStatus: RESERVATION_STATUS.CONFIRMED,
         staffId: managerId,
         auditAction: "MANAGER_RESOLVE_REQUEST",
-        extraUpdates: `, has_pending_request = 0, pending_changes_json = NULL, request_type = NULL, rejected_at = SYSDATETIME(), rejected_by = ${managerId}`
+        allowSameStatus: true,
+        extraUpdates: `, pending_changes_json = NULL, request_type = NULL, rejected_at = SYSDATETIME(), rejected_by = ${managerId}`
       });
 
       // Audit log is already handled by updateReservationStatus
@@ -1598,11 +1662,14 @@ export const resolveEditRequest = async (req, res) => {
       reqAudit.input("managerId", sql.Int, managerId);
       reqAudit.input("resId", sql.Int, reservationId);
       reqAudit.input("oldVal", sql.NVarChar, JSON.stringify({ reservation_status: "Request" }));
-      reqAudit.input("newVal", sql.NVarChar, JSON.stringify({ reservation_status: RESERVATION_STATUS.CONFIRMED, reject_reason: safeRejectReason, rejected_by: managerId }));
+      reqAudit.input("newVal", sql.NVarChar, JSON.stringify({ reservation_status: RESERVATION_STATUS.CONFIRMED, reject_reason: safeRejectReason, rejected_by: managerId, refund }));
       reqAudit.input("ip", sql.VarChar, req.ip || null);
       await reqAudit.query(`
         INSERT INTO dbo.AuditLogs (user_id, action_name, target_table, target_id, old_value_json, new_value_json, ip_address, created_at)
         VALUES (@managerId, N'MANAGER_DECLINE_REQUEST', N'Reservations', @resId, @oldVal, @newVal, @ip, SYSDATETIME())
+        UPDATE dbo.ReservationChangeRequests
+        SET request_status = N'ManagerRejected', resolved_by_manager_id = @managerId, resolved_at = SYSDATETIME()
+        WHERE reservation_id = @resId AND request_status IN (N'Pending', N'PendingManagerApproval');
       `);
 
       await transaction.commit();
@@ -1617,6 +1684,9 @@ export const resolveEditRequest = async (req, res) => {
             has_pending_request: false,
             reject_reason: safeRejectReason,
           });
+          if (reservation.customer_id) {
+            io.to(userRoom(reservation.customer_id)).emit("reservation:request_resolved", { reservation_id: reservationId, decision: "ManagerRejected" });
+          }
         }
       } catch (sockErr) {
         console.error("[resolveEditRequest] Socket emit failed (non-fatal):", sockErr.message);
@@ -1642,6 +1712,7 @@ export const resolveEditRequest = async (req, res) => {
       return res.json({
         success: true,
         decision: "reject",
+        refund,
         message: `Edit request for reservation #${reservationId} has been rejected.`,
         reservation_id: reservationId,
         reservation_status: RESERVATION_STATUS.CONFIRMED,

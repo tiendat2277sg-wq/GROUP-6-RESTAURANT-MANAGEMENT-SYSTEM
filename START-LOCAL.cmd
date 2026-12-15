@@ -8,5 +8,5 @@ if not exist dist\index.html (
 )
 echo Phurai Local: http://localhost:5001
 echo Dong cua so hoac Ctrl+C de dung.
-runtime\node.exe backend\src\index.js
+runtime\node.exe backend\src\index.js --local-only
 pause

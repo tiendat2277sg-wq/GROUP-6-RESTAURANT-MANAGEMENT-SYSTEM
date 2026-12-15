@@ -389,7 +389,6 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
     socket.on("reservation:edit_requested", handleIncoming);
     socket.on("reservation:cancel_requested", handleIncoming);
     socket.on("reservation:request_pending", handleIncoming);
-    socket.on("NEW_RESERVATION_REQUEST", handleIncoming);
     socket.on("NEW_QR_SESSION_PENDING", handleQrRequest);
     socket.on("payment:cash_pending", handleCashPending);
     socket.on("table:cash_payment_requested", handleCashPending);
@@ -403,7 +402,6 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
       socket.off("reservation:edit_requested", handleIncoming);
       socket.off("reservation:cancel_requested", handleIncoming);
       socket.off("reservation:request_pending", handleIncoming);
-      socket.off("NEW_RESERVATION_REQUEST", handleIncoming);
       socket.off("NEW_QR_SESSION_PENDING", handleQrRequest);
       socket.off("payment:cash_pending", handleCashPending);
       socket.off("table:cash_payment_requested", handleCashPending);

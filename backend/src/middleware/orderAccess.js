@@ -23,7 +23,7 @@ async function checkOrderAccess(req, res, next, review) {
       AND ((q.session_status=N'Active' AND (q.expires_at IS NULL OR q.expires_at>SYSDATETIME()))
         OR (?=1 AND o.order_status=N'Paid' AND q.session_status=N'Closed'
           AND q.closed_at>=DATEADD(MINUTE,-15,SYSDATETIME())))
-    ))`, [id,staff?1:0,userId,userId,token,(review || req.method==='GET')?1:0]);
+    ))`, [id,staff?1:0,userId,userId,token,(review || req.method==='GET' || req.readPayosStatus)?1:0]);
   if (!orders.length) return res.status(404).json({message:'Order unavailable.'});
   req.paymentOrder = orders[0];
   next();

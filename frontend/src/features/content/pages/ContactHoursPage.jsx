@@ -1,13 +1,32 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import { useRef } from "react";
+import { useRef, useState, useEffect } from "react";
 import heroImage from "@/assets/images/contact-hours/contact-hero.jpg";
 import mapImage from "@/assets/images/contact-hours/contact-map.jpg";
 import atmosphereImage from "@/assets/images/contact-hours/contact-atmosphere.jpg";
 import "../styles/contactHours.css";
 
-const CONTACT_EMAIL = "tiendat1177sg@gmail.com";
-const MAPS_URL = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("128 Đỗ Bá, Đà Nẵng, Việt Nam");
-const sendMail = () => { window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${CONTACT_EMAIL}`, "_blank", "noopener"); };
+const DEFAULT_EMAIL = "tiendat1177sg@gmail.com";
+const mapsUrl = (addr) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(addr);
+const DEFAULT_PHONE = "0966 783 333";
+const DEFAULT_ADDRESS = "128 Đỗ Bá, Đà Nẵng, Việt Nam";
+const DEFAULT_SESSIONS = ["10:00 – 15:00", "17:00 – 22:00"];
+
+function useSiteSettings() {
+  const [s, setS] = useState({});
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/reservations/settings").then((r) => r.json()).then((d) => {
+      if (alive && d?.success && d.settings) setS(d.settings);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return s;
+}
+
+function parseSessions(str) {
+  const parts = String(str || "").split("·").map((x) => x.trim()).filter(Boolean);
+  return parts.length === 2 && parts.every((p) => /^\d{1,2}:\d{2}/.test(p)) ? parts : DEFAULT_SESSIONS;
+}
 
 function HoursColumn({ title, blocks }) {
   const { translateLabel } = useLanguage();
@@ -30,6 +49,12 @@ function HoursColumn({ title, blocks }) {
 
 function ContactHours() {
   const { translateLabel } = useLanguage();
+  const site = useSiteSettings();
+  const CONTACT_EMAIL = site.restaurant_email || DEFAULT_EMAIL;
+  const phone = site.restaurant_phone || DEFAULT_PHONE;
+  const address = site.restaurant_address || DEFAULT_ADDRESS;
+  const sessions = parseSessions(site.hours_mon_thu);
+  const sendMail = () => { window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${CONTACT_EMAIL}`, "_blank", "noopener"); };
   const hoursRef = useRef(null);
 
   const scrollToHours = () => {
@@ -81,8 +106,8 @@ function ContactHours() {
                 key={title}
                 title={translateLabel(title)}
                 blocks={[
-                  { label: "Lunch", lines: ["Mỗi ngày", "10:00 – 15:00"] },
-                  { label: "Dinner", lines: ["Mỗi ngày", "17:00 – 22:00"] },
+                  { label: "Lunch", lines: ["Mỗi ngày", sessions[0]] },
+                  { label: "Dinner", lines: ["Mỗi ngày", sessions[1]] },
                 ]}
               />
             ))}
@@ -100,17 +125,15 @@ function ContactHours() {
               <div className="contact-hours-info__detail">
                 <h3>{translateLabel("ADDRESS")}</h3>
                 <p className="contact-hours-info__text">
-                  128 Đỗ Bá
-                  <br />
-                  Đà Nẵng, Việt Nam
+                  {address}
                 </p>
-                <button type="button" className="contact-hours-info__btn" onClick={() => window.open(MAPS_URL, "_blank", "noopener")}>
+                <button type="button" className="contact-hours-info__btn" onClick={() => window.open(mapsUrl(address), "_blank", "noopener")}>
                   {translateLabel("DIRECTIONS")}
                 </button>
               </div>
               <div className="contact-hours-info__detail">
                 <h3>{translateLabel("CONTACT")}</h3>
-                <p className="contact-hours-info__text">0966 783 333</p>
+                <p className="contact-hours-info__text">{phone}</p>
                 <button type="button" className="contact-hours-info__btn" onClick={sendMail} style={{ textTransform: "none", letterSpacing: "0.02em" }}>
                   {CONTACT_EMAIL}
                 </button>

@@ -25,6 +25,7 @@ const config = {
 };
 
 async function runTests() {
+  if (!process.env.SEPAY_API_KEY) throw new Error('SEPAY_API_KEY is required for this test environment.');
   console.log('--- STARTING AUTONOMOUS TDD LOOP ---');
   let pool;
   try {
@@ -164,7 +165,7 @@ async function runTests() {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            'authorization': 'Apikey Phurai_Secret_Token_2026'
+            'authorization': process.env.SEPAY_API_KEY
         },
         body: JSON.stringify({
             transferAmount: 1200000,

@@ -47,7 +47,9 @@ function missingStaticRows(list) {
 export function buildPreorderMenu(rows) {
   const dbList = Array.isArray(rows) ? rows : [];
   const list = dbList.length ? [...dbList, ...missingStaticRows(dbList)] : dbList;
+  // Dishes that exist only in the database (not on the Menu page) are hidden for now.
   return list
+    .filter((row) => staticIndex.has(norm(row.dish_name || row.name)))
     .map((row, index) => {
       const name = row.dish_name || row.name || "";
       const hit = staticIndex.get(norm(name));

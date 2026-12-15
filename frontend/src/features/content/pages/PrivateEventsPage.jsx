@@ -1,81 +1,81 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import heroImage from "@/assets/images/private-events/private-events-hero.jpg";
-import diningImage from "@/assets/images/private-events/private-events-dining.jpg";
-import waveWallImage from "@/assets/images/private-events/wave-wall.jpg";
-import northAlcoveImage from "@/assets/images/private-events/north-alcove.jpg";
-import entireDiningRoomImage from "@/assets/images/private-events/entire-dining-room.jpg";
-import sakeTableImage from "@/assets/images/private-events/sake-table.jpg";
-import candleRoomImage from "@/assets/images/private-events/candle-room.jpg";
-import malibuTableImage from "@/assets/images/private-events/malibu-table.jpg";
-import interactiveStationsImage from "@/assets/images/private-events/interactive-stations.jpg";
-import phuraiCateringImage from "@/assets/images/private-events/phurai-catering.jpg";
+import heroImage from "@/assets/images/private-events/private-events-hero-fuku.webp";
+import diningImage from "@/assets/images/private-events/private-events-dining-fuku.webp";
+import waveWallImage from "@/assets/images/private-events/wave-wall-fuku.webp";
+import northAlcoveImage from "@/assets/images/private-events/north-alcove-fuku.webp";
+import entireDiningRoomImage from "@/assets/images/private-events/entire-dining-room-fuku.webp";
+import sakeTableImage from "@/assets/images/private-events/sake-table-fuku.webp";
+import candleRoomImage from "@/assets/images/private-events/candle-room-fuku.webp";
+import malibuTableImage from "@/assets/images/private-events/malibu-table-fuku.webp";
+import interactiveStationsImage from "@/assets/images/private-events/interactive-stations-fuku.webp";
+import phuraiCateringImage from "@/assets/images/private-events/phurai-catering-fuku.webp";
 import "../styles/privateEvents.css";
 
 const spaces = [
   {
-    title: "WAVE WALL",
+    title: "NAMI LOUNGE",
     level: "STREET LEVEL",
     description:
-      "Situated at the far west end of the Bar & Lounge, the Wave Wall is well suited for a simple gathering of light bites and beverages. Guests will have their own dedicated staff, but no access to the bar.",
+      "Situated at the far west end of the Bar & Lounge, Nami Lounge is well suited for a simple gathering of light bites and beverages. Guests will have their own dedicated staff, but no access to the bar.",
     capacity: "Capacity: 25 standing",
     minimum: "Food & Beverage Minimum will apply",
     image: waveWallImage,
-    imageAlt: "Wave Wall bar area at FUKU",
+    imageAlt: "Nami Lounge at FUKU",
     reverse: false,
   },
   {
-    title: "NORTH ALCOVE",
+    title: "KAGE ALCOVE",
     level: "STREET LEVEL",
     description:
-      "The North Alcove in the lounge is ideal for an intimate dinner or reception. This secluded enclave offers privacy while maintaining the vibrant atmosphere of the lounge.",
+      "Kage Alcove in the lounge is ideal for an intimate dinner or reception. This secluded enclave offers privacy while maintaining the vibrant atmosphere of the lounge.",
     capacity: "Capacity: 12 standing, 10 seated",
     minimum: "Food & Beverage Minimum will apply",
     image: northAlcoveImage,
-    imageAlt: "North Alcove private dining area",
+    imageAlt: "Kage Alcove private dining area",
     reverse: true,
   },
   {
-    title: "ENTIRE DINING ROOM",
+    title: "SHOJI GRAND HALL",
     level: "LOWER LEVEL",
     description:
       "The 2,300-square-foot main dining room features the heart of the restaurant - the sushi bar with an open kitchen in the background. Grand architecture meets artisanal craftsmanship.",
     capacity: "Entire Floor Capacity: 120 seated, 150 standing",
     minimum: "Food & Beverage Minimum will apply",
     image: entireDiningRoomImage,
-    imageAlt: "Entire dining room at FUKU",
+    imageAlt: "Shoji Grand Hall at FUKU",
     reverse: false,
   },
   {
-    title: "SAKE TABLE",
+    title: "SAKAZUKI TABLE",
     level: "LOWER LEVEL",
     description:
-      "Alongside the Main Dining Room, the Sake Table is bookended with custom sake vases. A semi-private communal experience that honors the tradition of shared spirits.",
+      "Alongside the Main Dining Room, the Sakazuki Table is bookended with custom sake vases. A semi-private communal experience that honors the tradition of shared spirits.",
     capacity: "Capacity: 14 seated",
     minimum: "Food & Beverage Minimum may apply",
     image: sakeTableImage,
-    imageAlt: "Sake Table communal dining",
+    imageAlt: "Sakazuki communal dining table",
     reverse: true,
   },
   {
-    title: "CANDLE ROOM",
+    title: "AKARI ROOM",
     level: "LOWER LEVEL",
     description:
       "Designed with candle work illuminating the blue tile walls, this room is situated off the main dining area. Velvet drapery provides visual privacy for a truly exclusive experience.",
     capacity: "Capacity: 40 seated",
     minimum: "Food & Beverage Minimum will apply",
     image: candleRoomImage,
-    imageAlt: "Candle Room private dining",
+    imageAlt: "Akari Room private dining",
     reverse: false,
   },
   {
-    title: "MALIBU TABLE",
+    title: "EN ROUND TABLE",
     level: "LOWER LEVEL",
     description:
-      "A large round table within the Candle Room. Perfect for seated events of 8 to 14 guests. This space has visual privacy with floor to ceiling velvet drapery.",
+      "A large round table within the Akari Room. Perfect for seated events of 8 to 14 guests. This space has visual privacy with floor to ceiling velvet drapery.",
     capacity: "Capacity: 14 seated",
     minimum: "Food & Beverage Minimum will apply",
     image: malibuTableImage,
-    imageAlt: "Malibu Table seating area",
+    imageAlt: "En Round Table seating area",
     reverse: true,
   },
 ];
@@ -105,7 +105,7 @@ function SpaceRow({ title, level, description, capacity, minimum, image, imageAl
 
   const imagePanel = (
     <div className="private-events-split__media">
-      <img src={image} alt={imageAlt} />
+      <img src={image} alt={translateLabel(imageAlt)} />
     </div>
   );
 
@@ -152,7 +152,7 @@ function PrivateEvents({ onNavigate }) {
           <p className="private-events-intro__note">
             {translateLabel("We are also available for offsite catering. For a personal consultation, please submit an inquiry below. Please note the restaurant does not have fully private rooms.")}
           </p>
-          <button type="button" className="private-events-intro__cta">
+          <button type="button" className="private-events-intro__cta" onClick={() => { onNavigate?.("contactHours"); window.scrollTo({ top: 0, left: 0 }); }}>
             {translateLabel("INQUIRE NOW")}
           </button>
         </div>

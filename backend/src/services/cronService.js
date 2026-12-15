@@ -1,3 +1,5 @@
+import { releaseUnpaidReservationVouchersSql } from "./reservationVoucherRelease.js";
+import { DEPOSIT_HOLD_EXPIRED_SQL } from "../constants/reservationStatus.js";
 import sql from '../sql-driver.js';
 import { getRawPool } from '../db.js';
 import { sweepTableAssignmentFinalization } from './tableAssignmentFinalizer.js';
@@ -23,7 +25,7 @@ export async function runExpirySweep() {
 
     try {
       const pool = await getRawPool();
-
+      
       // Sweep expired active customer promotions
       try {
         const sweepPromotionsResult = await pool.request().query(`
@@ -37,84 +39,42 @@ export async function runExpirySweep() {
       } catch (promotionSweepErr) {
         console.error('[CronService] Error sweeping expired promotions:', promotionSweepErr.message);
       }
-
-      // Find all "Awaiting Deposit" reservations older than 16 minutes (1 min buffer after 15 min window)
-      const selectResult = await pool.request().query(`
-        SELECT reservation_id, order_code
-        FROM dbo.Reservations
-        WHERE reservation_status = 'Awaiting Deposit'
-          AND DATEDIFF(minute, created_at, SYSDATETIME()) >= 16
-      `);
-
-      const expiredReservations = selectResult.recordset;
-
-      try {
-        const assignmentSweep = await sweepTableAssignmentFinalization();
-        if (assignmentSweep.processed > 0) {
-          console.log(`[CronService] Flagged ${assignmentSweep.processed} reservation(s) for table assignment finalization.`);
-        }
-      } catch (assignmentErr) {
-        console.error('[CronService] Table assignment finalization sweep error:', assignmentErr.message);
-      }
-
-      if (expiredReservations.length === 0) {
-        isRunning = false;
-        return;
-      }
-
-      console.log(`[CronService] Found ${expiredReservations.length} expired reservations. Processing cleanup...`);
-
+      
       const transaction = new sql.Transaction(pool);
       await transaction.begin();
-
+      let expiredReservations;
       try {
-        const ids = expiredReservations.map(r => r.reservation_id);
-        const idsString = ids.join(',');
+        const result = await transaction.request().query(`
+          DECLARE @expired TABLE (reservation_id int, order_code nvarchar(50), customer_id int);
+          UPDATE r
+          SET reservation_status = N'Cancelled', cancel_reason = N'Payment Expired',
+              cancelled_at = SYSDATETIME(), updated_at = SYSDATETIME()
+          OUTPUT inserted.reservation_id, inserted.order_code, inserted.customer_id INTO @expired
+          FROM dbo.Reservations r
+          WHERE ${DEPOSIT_HOLD_EXPIRED_SQL};
 
-        await transaction.request().query(`
-          UPDATE dbo.Reservations
-          SET reservation_status = 'Cancelled',
-              cancel_reason = 'Payment Expired',
-              cancelled_at = SYSDATETIME(),
-              updated_at = SYSDATETIME()
-          WHERE reservation_id IN (${idsString})
+           ${releaseUnpaidReservationVouchersSql};
+          INSERT INTO dbo.AuditLogs (action_name, target_table, target_id)
+          SELECT N'PAYMENT_EXPIRED', N'Reservations', reservation_id FROM @expired;
+          SELECT reservation_id, customer_id FROM @expired;
         `);
-
-        for (const res of expiredReservations) {
-           await transaction.request()
-             .input('actionName', sql.VarChar, 'PAYMENT_EXPIRED - Created by: System (Automated Cleanup)')
-             .input('targetTable', sql.VarChar, 'Reservations')
-             .input('targetId', sql.Int, res.reservation_id)
-             .input('newValue', sql.VarChar, JSON.stringify({ reservation_status: 'Cancelled', order_code: res.order_code }))
-             .query(`
-               INSERT INTO dbo.AuditLogs (action_name, target_table, target_id, new_value_json, created_at)
-               VALUES (@actionName, @targetTable, @targetId, @newValue, SYSDATETIME())
-             `);
-        }
-
+        expiredReservations = result.recordset;
         await transaction.commit();
-        console.log(`[CronService] Successfully swept ${expiredReservations.length} expired reservations.`);
-
-        try {
-          const { getIO } = await import('../socket.js');
-          const io = getIO();
-          if (io) {
-            for (const res of expiredReservations) {
-              io.emit('RESERVATION_STATUS_CHANGED', {
-                reservationId: res.reservation_id,
-                reservation_id: res.reservation_id,
-                status: 'No Show',
-              });
-            }
-          }
-        } catch (socketErr) {
-          console.warn('[CronService] Socket emit failed during sweep:', socketErr.message);
-        }
-
-      } catch (dbError) {
-        await transaction.rollback();
-        console.error('[CronService] Error during batch sweep transaction:', dbError);
+      } catch (error) {
+        await transaction.rollback().catch(() => {});
+        throw error;
       }
+
+      const { getIO } = await import("../socket.js");
+      for (const row of expiredReservations) {
+        let audience = getIO()?.to("room:manager").to("room:staff");
+        if (row.customer_id) audience = audience?.to(`customer_${row.customer_id}`);
+        audience?.emit("RESERVATION_STATUS_CHANGED", {
+          reservationId: row.reservation_id, reservation_id: row.reservation_id, status: "Cancelled",
+        });
+      }
+      await sweepTableAssignmentFinalization().catch((err) =>
+        console.error("[CronService] Table assignment finalization failed:", err.message));
 
       // ─────────────────────────────────────────────────────────────────────
       // OVERRUN SWEEP — find Occupied tables past their EstimatedReleaseTime
@@ -225,13 +185,13 @@ export async function runExpirySweep() {
 
 }
 export async function runPaymentPoll() {
-    if (process.env.LOCAL_ONLY === 'true' || !process.env.SEPAY_USER_TOKEN) return;
+    if (process.env.LOCAL_ONLY === 'true' || !process.env.SEPAY_USER_TOKEN || !process.env.SEPAY_API_KEY) return;
     if (isPollingSePay) return;
     isPollingSePay = true;
 
     try {
       const pool = await getRawPool();
-
+      
       // 1. Check pending reservations (ensure order_code is NOT null and created within last 20 minutes)
       const resQuery = await pool.request().query(`
         SELECT reservation_id, order_code, deposit_amount
@@ -240,9 +200,9 @@ export async function runPaymentPoll() {
           AND order_code IS NOT NULL
           AND created_at >= DATEADD(minute, -20, SYSDATETIME())
       `);
-
+      
       const pendingReservations = resQuery.recordset;
-
+      
       // 2. Check unpaid orders (only those created within last 20 minutes)
       const orderQuery = await pool.request().query(`
         SELECT order_id, total_amount
@@ -250,14 +210,14 @@ export async function runPaymentPoll() {
         WHERE (order_status = 'Unpaid' OR order_status = 'Open')
           AND created_at >= DATEADD(minute, -20, SYSDATETIME())
       `);
-
+      
       const pendingOrders = orderQuery.recordset;
-
+      
       if (pendingReservations.length === 0 && pendingOrders.length === 0) {
         isPollingSePay = false;
         return;
       }
-
+      
       const { checkPaymentReceived } = await import('./sePayService.js');
       const { handleSepayWebhook } = await import('../controllers/paymentController.js');
 
@@ -267,10 +227,10 @@ export async function runPaymentPoll() {
           const { found, transaction } = await checkPaymentReceived(res.order_code, res.deposit_amount);
           if (found) {
             console.log(`[CronService] Polling confirmed payment for reservation ${res.reservation_id}, code: ${res.order_code}`);
-
+            
             const mockReq = {
               headers: {
-                authorization: process.env.SEPAY_API_KEY || 'Apikey Phurai_Secret_Token_2026'
+                authorization: process.env.SEPAY_API_KEY
               },
               body: {
                 transferAmount: transaction.amount_in || transaction.transfer_amount || res.deposit_amount,
@@ -279,14 +239,14 @@ export async function runPaymentPoll() {
                 transferType: 'in'
               }
             };
-
+            
             const mockRes = {
               status: (code) => ({
                 json: (data) => console.log(`[CronService] Internal webhook reservation update: status=${code}`, data)
               }),
               json: (data) => console.log('[CronService] Internal webhook reservation update: success', data)
             };
-
+            
             await handleSepayWebhook(mockReq, mockRes);
           }
         } catch (resErr) {
@@ -301,10 +261,10 @@ export async function runPaymentPoll() {
           const { found, transaction } = await checkPaymentReceived(orderCode, order.total_amount);
           if (found) {
             console.log(`[CronService] Polling confirmed payment for order ${order.order_id}`);
-
+            
             const mockReq = {
               headers: {
-                authorization: process.env.SEPAY_API_KEY || 'Apikey Phurai_Secret_Token_2026'
+                authorization: process.env.SEPAY_API_KEY
               },
               body: {
                 transferAmount: transaction.amount_in || transaction.transfer_amount || order.total_amount,
@@ -313,14 +273,14 @@ export async function runPaymentPoll() {
                 transferType: 'in'
               }
             };
-
+            
             const mockRes = {
               status: (code) => ({
                 json: (data) => console.log(`[CronService] Internal webhook order update: status=${code}`, data)
               }),
               json: (data) => console.log('[CronService] Internal webhook order update: success', data)
             };
-
+            
             await handleSepayWebhook(mockReq, mockRes);
           }
         } catch (orderErr) {

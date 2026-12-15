@@ -13,6 +13,7 @@ import {
   DEMO_NOTICE,
 } from "@/shared/constants.js";
 import { mergeTablesApi, unmergeTableApi } from "../../services/staffApi.js";
+import { areTablesAdjacent } from "../../utils/tableAdjacency.js";
 import { asArray } from "@/core/utils/asArray.js";
 
 const STATUS_KEYS = Object.keys(TABLE_STATUS_META);
@@ -98,6 +99,17 @@ function TableMapSection({ tables, setTables, dataSource, toast }) {
     try {
       const data = JSON.parse(e.dataTransfer.getData("application/json"));
       if (data.id === targetTable.table_id || data.area_id !== targetTable.area_id) return;
+
+      const areaTables = tableList.filter((t) => t.area_id === targetTable.area_id);
+      const sourceTable = tableList.find((t) => t.table_id === data.id);
+      if (!areTablesAdjacent(areaTables, data.id, targetTable.table_id)) {
+        toast("Only tables next to each other on the floor plan can be merged.", "error");
+        return;
+      }
+      if (sourceTable && sourceTable.table_status !== "Available") {
+        toast("This table is busy, so it cannot be merged.", "error");
+        return;
+      }
 
       await mergeTablesApi(data.id, targetTable.table_id);
       toast("Tables merged successfully", "success");

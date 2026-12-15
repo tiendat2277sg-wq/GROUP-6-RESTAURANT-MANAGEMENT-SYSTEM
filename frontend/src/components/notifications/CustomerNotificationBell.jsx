@@ -121,12 +121,14 @@ export default function CustomerNotificationBell({ variant = "navbar" }) {
       socket.on("reservation:processed", handleProcessed);
       socket.on("STAFF_ACTION_UPDATE", handleProcessed);
       socket.on("reservation:request_resolved", handleProcessed);
+      socket.on("reservation:refund_processed", handleProcessed);
       socket.on("notification:new", handleProcessed);
       socket.on("loyalty:earned", handleProcessed);
       return () => {
         socket.off("reservation:processed", handleProcessed);
         socket.off("STAFF_ACTION_UPDATE", handleProcessed);
         socket.off("reservation:request_resolved", handleProcessed);
+        socket.off("reservation:refund_processed", handleProcessed);
         socket.off("notification:new", handleProcessed);
         socket.off("loyalty:earned", handleProcessed);
       };

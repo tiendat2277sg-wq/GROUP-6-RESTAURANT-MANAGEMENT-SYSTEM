@@ -17,7 +17,11 @@ await check('Declared dependencies', () => {
   const p=JSON.parse(fs.readFileSync('package.json','utf8'));
   for(const name of Object.keys({...p.dependencies,...p.devDependencies})) {
     if (name.startsWith('@types/')) assert.ok(fs.existsSync(path.join('node_modules',name,'package.json')),name);
-    else require.resolve(name);
+    else if (name === 'vercel') {
+      const folder = path.join('node_modules', name);
+      const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+      assert.ok(fs.existsSync(path.join(folder, manifest.bin.vercel)), 'Vercel CLI executable');
+    } else require.resolve(name);
   }
   return 'All runtime and development dependencies resolve';
 });

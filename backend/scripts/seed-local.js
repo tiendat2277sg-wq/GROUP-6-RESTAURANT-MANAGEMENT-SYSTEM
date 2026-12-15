@@ -97,8 +97,7 @@ async function executeInserts(pool, tableName, columns, valueRows, identityInser
       await pool.query(query);
     } catch (e) {
       console.error(`\n[ERROR] Failed to insert into dbo.${tableName} at chunk starting index ${i}:`);
-      console.error(e.message);
-      process.exit(1);
+      throw e;
     }
   }
   console.log(`    ✓ dbo.${tableName}: ${valueRows.length} rows inserted.`);

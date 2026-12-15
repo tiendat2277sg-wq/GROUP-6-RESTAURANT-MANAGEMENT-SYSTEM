@@ -1,4 +1,6 @@
+import { consumePromoCode } from '../services/reservationPromoQuota.js';
 import pool from "../db.js";
+import { CHECK_IN_EARLY_MINUTES } from "../constants/reservationStatus.js";
 import { assertItemsAllowedForTables, isOmakaseAreaName, PolicyError, sendPolicyError } from "../utils/areaDishPolicy.js";
 
 const SESSION_SELECT = `
@@ -12,7 +14,6 @@ const SESSION_SELECT = `
     qs.reservation_id,
     t.table_number,
     t.table_status,
-    t.static_qr_code,
     a.area_name
   FROM dbo.QROrderSessions AS qs
   INNER JOIN dbo.RestaurantTables AS t ON qs.table_id = t.table_id
@@ -32,7 +33,6 @@ function mapSessionRow(row) {
     reservation_id: row.reservation_id ?? null,
     table_number: row.table_number,
     table_status: row.table_status,
-    static_qr_code: row.static_qr_code,
     area_name: row.area_name ?? null,
   };
 }
@@ -47,7 +47,7 @@ async function findCurrentReservationForTable(connection, tableId) {
      JOIN dbo.Reservations r ON r.reservation_id = rt.reservation_id
      WHERE rt.table_id = ?
        AND r.reservation_status IN (N'Check-in', N'Dining')
-       AND SYSDATETIME() >= DATEADD(minute, -30, r.reservation_start_at)
+       AND SYSDATETIME() >= DATEADD(minute, -${CHECK_IN_EARLY_MINUTES}, r.reservation_start_at)
        AND SYSDATETIME() <= DATEADD(hour, 3, r.reservation_end_at)
      ORDER BY r.reservation_start_at DESC, r.reservation_id DESC`,
     [tableId]
@@ -166,122 +166,15 @@ export async function validateSession(req, res) {
 }
 
 /**
- * POST /api/customer/qr-sessions/scan
- * Body: { table_id }
- * Resolves static QR scan, applying merged table rules and counter restrictions.
- */
-export async function scanStaticQr(req, res) {
-  try {
-    const tableId = Number(req.body.table_id);
-    if (!Number.isFinite(tableId) || tableId <= 0) {
-      return res.status(400).json({ success: false, message: "Invalid table ID." });
-    }
-
-    // 1. Fetch table details
-    const [tables] = await pool.query(`
-      SELECT t.table_id, t.is_counter, t.table_status, t.merged_into_table_id, a.area_name
-      FROM dbo.RestaurantTables t
-      LEFT JOIN dbo.RestaurantAreas a ON a.area_id = t.area_id
-      WHERE t.table_id = ?
-    `, [tableId]);
-
-    if (!tables || tables.length === 0) {
-      return res.status(404).json({ success: false, message: "Table not found." });
-    }
-
-    const table = tables[0];
-
-    // Rule 1: Resolve merged table first (if merged into a main table)
-    const resolvedTableId = table.merged_into_table_id ? table.merged_into_table_id : table.table_id;
-
-    // Fetch effective main table details for status check
-    const [effectiveTables] = await pool.query(`
-      SELECT t.table_id, t.is_counter, t.table_status, a.area_name
-      FROM dbo.RestaurantTables t
-      LEFT JOIN dbo.RestaurantAreas a ON a.area_id = t.area_id
-      WHERE t.table_id = ?
-    `, [resolvedTableId]);
-
-    const effectiveTable = effectiveTables[0] || table;
-
-    // Enforce Rule: Only Occupied tables (which have active checked-in sessions) can scan QR to order
-    if (effectiveTable.table_status !== 'Occupied'
-      && (!effectiveTable.is_counter || isOmakaseAreaName(effectiveTable.area_name))) {
-      return res.status(403).json({
-        success: false,
-        message: "Table has not been activated. Please contact staff to check-in and activate the table before scanning the QR code to order."
-      });
-    }
-
-    let session = null;
-
-
-    // If Occupied, Find existing active session
-    const [existingSessions] = await pool.query(
-      `${SESSION_SELECT}
-       WHERE qs.table_id = ?
-         AND qs.session_status = N'Active'
-         AND (qs.expires_at IS NULL OR qs.expires_at > SYSDATETIME())
-       ORDER BY qs.generated_at DESC;`,
-      [resolvedTableId]
-    );
-
-    session = mapSessionRow(existingSessions[0]);
-
-    // 3. If no session exists, generate one
-    if (!session) {
-      const crypto = await import('crypto');
-      const token = crypto.randomBytes(32).toString('hex');
-
-      const reservation = await findCurrentReservationForTable(pool, resolvedTableId);
-      const reservationId = reservation?.reservation_id ?? null;
-      const customerId = reservation?.customer_id ?? null;
-      const sessionTableId = await ensureEventTablesMergedForQr(pool, reservation, resolvedTableId);
-
-      const insertResult = await pool.query(`
-        INSERT INTO dbo.QROrderSessions (table_id, scanned_table_id, token, session_status, generated_at, reservation_id, customer_id)
-        OUTPUT INSERTED.qr_session_id
-        VALUES (?, ?, ?, N'Active', SYSDATETIME(), ?, ?)
-      `, [sessionTableId, tableId, token, reservationId, customerId]);
-
-      const newSessionId = insertResult[0][0].qr_session_id;
-
-      const [newSessions] = await pool.query(
-        `${SESSION_SELECT} WHERE qs.qr_session_id = ?`,
-        [newSessionId]
-      );
-      session = mapSessionRow(newSessions[0]);
-      if (sessionTableId !== resolvedTableId) {
-        req.app.get("io")?.to("room:staff").to("room:manager").emit("table:sync", {
-          action: "auto_merge_event_tables", reservation_id: reservationId, table_id: sessionTableId,
-        });
-      }
-    }
-
-    return res.json({
-      success: true,
-      message: table.merged_into_table_id ? "Redirected to primary merged table." : "Session loaded.",
-      session,
-      resolved_table_id: resolvedTableId,
-      was_merged: !!table.merged_into_table_id
-    });
-  } catch (error) {
-    console.error("scanStaticQr failed:", error);
-    return res.status(500).json({ success: false, message: "Could not process QR scan." });
-  }
-}
-
-/**
  * GET /api/customer/qr-sessions/scan/:qr_code
  * Resolves static QR code from URL, applying merged table rules and counter restrictions.
  */
 export async function scanStaticQrCodeUrl(req, res) {
+  res.set("Cache-Control", "private, no-store");
   try {
     const qrCode = req.params.qr_code;
-    console.log(`\n\n[QR SCAN RECV] 📲 Someone scanned table QR: ${qrCode}`);
-
-    if (!qrCode || typeof qrCode !== 'string') {
-      return res.status(400).json({ success: false, message: "Invalid QR Code." });
+    if (!/^(?:[a-f0-9]{64}|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/i.test(qrCode)) {
+      return res.status(404).json({ success: false, message: "Invalid QR code. Ask staff for the current table QR." });
     }
 
     // 1. Fetch table details by QR Code
@@ -586,7 +479,7 @@ export async function submitQrOrderPublic(req, res) {
               CASE WHEN qs.reservation_id IS NULL THEN 1
                    WHEN r.reservation_id IS NOT NULL
                     AND r.reservation_status IN (N'Check-in', N'Dining')
-                    AND SYSDATETIME() >= DATEADD(minute, -30, r.reservation_start_at)
+                    AND SYSDATETIME() >= DATEADD(minute, -${CHECK_IN_EARLY_MINUTES}, r.reservation_start_at)
                     AND SYSDATETIME() <= DATEADD(hour, 3, r.reservation_end_at)
                     AND EXISTS (
                       SELECT 1 FROM dbo.ReservationTables rt
@@ -665,9 +558,11 @@ export async function submitQrOrderPublic(req, res) {
       const price = dishes[0]?.price || 0;
 
       const insertItem = await conn.query(
-        `INSERT INTO dbo.OrderItems (order_id, dish_id, quantity, unit_price, notes, item_status)
-         OUTPUT INSERTED.order_item_id
-         VALUES (?, ?, ?, ?, ?, N'Pending')`,
+        `DECLARE @insertedItems TABLE (order_item_id int);
+         INSERT INTO dbo.OrderItems (order_id, dish_id, quantity, unit_price, notes, item_status)
+         OUTPUT INSERTED.order_item_id INTO @insertedItems
+         VALUES (?, ?, ?, ?, ?, N'Pending');
+         SELECT order_item_id FROM @insertedItems;`,
         [orderId, dishId, item.quantity, price, item.notes || null]
       );
 
@@ -1079,11 +974,10 @@ export async function applyPromoCodeToQrSession(req, res) {
       [discountAmount, discountAmount, promo_code, order.order_id]
     );
 
-    // 6. [CRITICAL FIX] Deduct Quota (times_used) atomically
-    await conn.query(
-      `UPDATE dbo.PromoCodes SET times_used = times_used + 1 WHERE promo_code = ? `,
-      [promo_code]
-    );
+    if (!await consumePromoCode(conn, promo.promo_code_id)) {
+      await conn.rollback();
+      return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+    }
 
     // Also update order details to return
     const [updatedOrders] = await conn.query(

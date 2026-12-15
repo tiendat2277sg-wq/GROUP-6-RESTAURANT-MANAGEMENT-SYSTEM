@@ -21,7 +21,7 @@ import {
 import { useSocket } from "@/core/socket/SocketContext.jsx";
 
 // Per state machine: new bookings are only ever Confirmed or Rejected — Pending is legacy
-const ACTIVE_STATUSES = ["Confirmed"];
+const ACTIVE_STATUSES = ["Await Check-in", "Confirmed"];
 
 // Editable fields allowed by the spec (Q2 decision)
 const EDIT_FIELDS = [
@@ -274,7 +274,8 @@ function canCancelReservation(r) {
 }
 
 function ReservationCountdownTimer({ startAt, status, onExpire }) {
-  const { translateLabel } = useLanguage();
+  const { translateLabel, language } = useLanguage();
+  const isVi = language === 'vi';
   function calculateRemaining(targetIso) {
     if (!targetIso) return { status: 'INVALID', text: '' };
     const startMs = safeParseDateMs(targetIso);
@@ -297,18 +298,18 @@ function ReservationCountdownTimer({ startAt, status, onExpire }) {
       if (hours > 24) {
         const days = Math.floor(hours / 24);
         const remHours = hours % 24;
-        text = `${days}d ${remHours}h left`;
+        text = isVi ? `còn ${days} ngày ${remHours} giờ` : `${days}d ${remHours}h left`;
       } else if (hours > 0) {
-        text = `${hours}h ${mins}m left`;
+        text = isVi ? `còn ${hours} giờ ${mins} phút` : `${hours}h ${mins}m left`;
       } else {
-        text = `${mins}m ${secs}s left`;
+        text = isVi ? `còn ${mins} phút ${secs} giây` : `${mins}m ${secs}s left`;
       }
       return { status: 'UPCOMING', text };
     } else {
       const remGraceMs = graceExpireMs - nowMs;
       const mins = Math.floor(remGraceMs / (1000 * 60));
       const secs = Math.floor((remGraceMs % (1000 * 60)) / 1000);
-      return { status: 'GRACE', text: `Grace Period: ${mins}m ${secs}s left!` };
+      return { status: 'GRACE', text: isVi ? `Thời gian chờ: còn ${mins} phút ${secs} giây!` : `Grace Period: ${mins}m ${secs}s left!` };
     }
   }
 

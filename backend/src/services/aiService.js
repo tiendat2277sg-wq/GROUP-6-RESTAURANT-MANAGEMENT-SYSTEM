@@ -34,7 +34,9 @@ export const generateAIResponse = async (userPrompt) => {
     throw new Error("Unable to connect to artificial intelligence service.");
 };
 
-export const analyzeDishImageWithGemini = async ({ imageBase64, mimeType = "image/jpeg", menuList = [] }) => {
+const VISUAL_MODEL_TIMEOUT_MS = 20000;
+
+export const analyzeDishImageWithGemini = async ({ imageBase64, mimeType = "image/jpeg", menuList = [], language = "vi" }) => {
     const modelsToTry = [
         process.env.GEMINI_MODEL,
         "gemini-3.8-flash",
@@ -63,7 +65,7 @@ TASK & OUTPUT INSTRUCTIONS:
      "matchScores": {},
      "reasons": {},
      "outOfMenuAlternative": false,
-     "message": "No food detected in this photo. Enjoy our Top Signature Dishes selected for you today!"
+     "message": "<short friendly sentence in the required language saying no food was detected and suggesting our signature dishes>"
    }
 3. If it IS food:
    - Identify the food name in "detectedFoodName".
@@ -72,6 +74,8 @@ TASK & OUTPUT INSTRUCTIONS:
      Return up to 3 best matching dish IDs in "matchedDishIds", with similarity score (0-100) in "matchScores" object keyed by dish ID string, and a concise 1-sentence English explanation in "reasons" object keyed by dish ID string.
    - If the food is clearly NOT on FUKU's menu (e.g., Pizza, Pho, Burger):
      Set "outOfMenuAlternative": true. Select 2-3 FUKU dishes with similar flavor profiles or cooking styles as recommendations, and explain why in "message" and "reasons".
+
+LANGUAGE: write every human-readable string ("message", every value in "reasons") in ${language === "en" ? "English" : "Vietnamese (tiếng Việt)"}. Keep the JSON keys in English.
 
 CRITICAL: Return ONLY raw, valid JSON. Do not include markdown code block backticks (\`\`\`json).`;
 
@@ -86,10 +90,11 @@ CRITICAL: Return ONLY raw, valid JSON. Do not include markdown code block backti
 
     for (const modelName of modelsToTry) {
         try {
-            const model = ai.getGenerativeModel({ 
+            // Hard per-model timeout so a stuck Gemini call can never hang the request forever.
+            const model = ai.getGenerativeModel({
                 model: modelName,
                 generationConfig: { responseMimeType: "application/json" }
-            });
+            }, { timeout: VISUAL_MODEL_TIMEOUT_MS });
             const response = await model.generateContent([systemPrompt, imagePart]);
             const responseText = response.response.text().trim();
             const cleanJson = responseText.replace(/^```json\s*/i, '').replace(/\s*```$/i, '');
@@ -97,9 +102,13 @@ CRITICAL: Return ONLY raw, valid JSON. Do not include markdown code block backti
         } catch (error) {
             console.warn(`Visual AI search error with model ${modelName}:`, error.message || error);
             lastError = error;
+            // Billing / auth / quota problems hit every model the same way: stop retrying right away.
+            if ([401, 402, 403, 429].includes(error?.status)) break;
         }
     }
 
-    console.error("Visual search API failed on all models:", lastError);
-    throw new Error("Failed to process image visual search.");
+    console.error("Visual search API failed on all models:", lastError?.message || lastError);
+    const failure = new Error("Failed to process image visual search.");
+    if ([401, 402, 403, 429].includes(lastError?.status)) failure.code = "AI_UNAVAILABLE";
+    throw failure;
 };

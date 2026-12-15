@@ -7,7 +7,12 @@
       "installCommand": "cd .. && npm ci",
       "buildCommand": "node ../scripts/build-vercel.mjs",
       "outputDirectory": "dist",
-      "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
     },
     "backend": {
       "root": ".",
@@ -24,11 +29,35 @@
     }
   },
   "rewrites": [
-    { "source": "/api/:path*", "destination": { "service": "backend" } },
-    { "source": "/socket.io/:path*", "destination": { "service": "backend" } },
-    { "source": "/uploads/:path*", "destination": { "service": "backend" } },
-    { "source": "/health", "destination": { "service": "backend" } },
-    { "source": "/(.*)", "destination": { "service": "frontend" } }
-  ],
-  "crons": [{ "path": "/api/cron/maintenance", "schedule": "* * * * *" }]
+    {
+      "source": "/api/:path*",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/socket.io/:path*",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/health",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ]
 }

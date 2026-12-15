@@ -31,7 +31,6 @@ server/uploads/avatars/*
 
 .env
 .env.*
-!.env.example
 !.env.vercel.example
 .vercel/
 local-data/
@@ -51,3 +50,9 @@ frontend/dist-check/
 *.zip
 *.orig
 *.rej
+
+# Temporary cleanup folder and tool caches
+_to_delete/
+**/.vite/
+.cache/
+

@@ -22,7 +22,8 @@ export function isValidEmail(value) {
 
 export function isValidVietnamPhone(value) {
   const digits = normalizePhone(value);
-  return /^\d{10,11}$/.test(digits);
+  // Vietnam mobile numbers are exactly 10 digits and start with 0.
+  return /^0\d{9}$/.test(digits);
 }
 
 export function isValidPhoneInput(value) {

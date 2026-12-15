@@ -1,3 +1,4 @@
+import { revokeUserRealtime } from "../socket.js";
 import { getRawPool } from '../db.js';
 import sql from '../sql-driver.js';
 
@@ -165,6 +166,8 @@ export const toggleAccountStatus = async (req, res) => {
             .query(`UPDATE dbo.UserAccounts SET is_active = @active,
               session_version=COALESCE(session_version,0)+1,
               session_revoked_at=SYSDATETIME(), updated_at = SYSDATETIME() WHERE user_id = @id`);
+
+        revokeUserRealtime(targetId);
 
         // Write audit log
         await pool.request()

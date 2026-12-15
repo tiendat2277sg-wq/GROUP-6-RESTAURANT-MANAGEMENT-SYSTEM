@@ -1,4 +1,5 @@
 import sql from '../sql-driver.js';
+import { applyPromoCodeToReservation } from './customerReservationController.js';
 import { getRawPool } from '../db.js';
 import { getCustomerBalance } from '../services/loyaltyService.js';
 
@@ -344,6 +345,18 @@ export async function applyPromotion(req, res) {
   }
 
   const pool = await getRawPool();
+  if (reservationId) {
+    const { recordset: [voucher] } = await pool.request()
+      .input('promoId', sql.Int, customerPromotionId)
+      .input('customerId', sql.Int, customerId)
+      .query('SELECT promo_code FROM dbo.CustomerPromotions WHERE customer_promotion_id=@promoId AND customer_id=@customerId');
+    if (!voucher) {
+      return res.status(404).json({ success: false, message: 'Promotion not found or does not belong to you.' });
+    }
+    req.params.id = reservationId;
+    req.body.promo_code = voucher.promo_code;
+    return applyPromoCodeToReservation(req, res);
+  }
   const transaction = new sql.Transaction(pool);
 
   try {
@@ -454,62 +467,6 @@ export async function applyPromotion(req, res) {
           SET status = N'used',
               used_at = SYSDATETIME(),
               used_in_order_id = @orderId
-          WHERE customer_promotion_id = @promoId
-        `);
-    }
-
-    // 4. Process application for Reservation booking flow
-    if (reservationId) {
-      const resResult = await transaction.request()
-        .input('resId', sql.Int, reservationId)
-        .input('customerId',sql.Int,customerId)
-        .query('SELECT deposit_amount, applied_promotion_id FROM dbo.Reservations WITH (UPDLOCK) WHERE reservation_id = @resId AND customer_id=@customerId');
-      
-      const reservation = resResult.recordset[0];
-      if (!reservation) {
-        await transaction.rollback();
-        return res.status(404).json({ success: false, message: 'Reservation not found.' });
-      }
-
-      if (reservation.applied_promotion_id) {
-        await transaction.rollback();
-        return res.status(400).json({ success: false, message: 'Reservation already has a promotion applied.' });
-      }
-
-      const deposit = parseFloat(reservation.deposit_amount || 0);
-      let discount = 0;
-      if (promotion.discount_type === 'Fixed') {
-        discount = parseFloat(promotion.discount_value);
-      } else if (promotion.discount_type === 'Percent') {
-        discount = deposit * (parseFloat(promotion.discount_value) / 100);
-      }
-      discount = Math.min(discount, deposit);
-
-      discountAmount = discount;
-      newTotalAmount = Math.max(0, deposit - discount);
-
-      // Update Reservation and link promotion
-      await transaction.request()
-        .input('resId', sql.Int, reservationId)
-        .input('promoId', sql.Int, customerPromotionId)
-        .input('discount', sql.Decimal(12, 2), discount)
-        .query(`
-          UPDATE dbo.Reservations
-          SET applied_promotion_id = @promoId,
-              deposit_amount = CASE WHEN deposit_amount - @discount < 0 THEN 0 ELSE deposit_amount - @discount END,
-              updated_at = SYSDATETIME()
-          WHERE reservation_id = @resId
-        `);
-
-      // Update Customer Promotion status
-      await transaction.request()
-        .input('promoId', sql.Int, customerPromotionId)
-        .input('resId', sql.Int, reservationId)
-        .query(`
-          UPDATE dbo.CustomerPromotions
-          SET status = N'used',
-              used_at = SYSDATETIME(),
-              used_in_reservation_id = @resId
           WHERE customer_promotion_id = @promoId
         `);
     }

@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLanguage } from "@/core/i18n/LanguageProvider.jsx";
-import heroImg from "@/assets/images/private-events/candle-room.jpg";
-import tableImg from "@/assets/images/private-events/sake-table.jpg";
+import heroImg from "@/assets/images/events/candle-room-1254.webp";
+import heroImgSmall from "@/assets/images/events/candle-room-768.webp";
+import heroImgLarge from "@/assets/images/events/candle-room-2508.webp";
+import heroPanorama from "@/assets/images/events/candle-room-panorama.webp";
+import tableImg from "@/assets/images/events/sake-table-1254.webp";
+import tableImgSmall from "@/assets/images/events/sake-table-768.webp";
 import "../styles/eventHosting.css";
 
 const EVENT_TYPES = [
@@ -53,7 +57,17 @@ function EventHostingPage() {
   return (
     <main className="event-page">
       <section className="event-hero">
-        <img className="event-hero__img" src={heroImg} alt="" />
+        <picture>
+          <source media="(min-width: 1440px)" srcSet={heroPanorama} />
+          <img
+            className="event-hero__img"
+            src={heroImg}
+            srcSet={`${heroImgSmall} 768w, ${heroImg} 1254w, ${heroImgLarge} 2508w`}
+            sizes="(max-width: 480px) 480px, 100vw"
+            alt=""
+            fetchPriority="high"
+          />
+        </picture>
         <div className="event-hero__shade" />
         <div className="event-hero__inner">
           <h1>{vi ? "Tổ chức sự kiện" : "Event Hosting"}</h1>
@@ -85,7 +99,14 @@ function EventHostingPage() {
       </section>
 
       <section className="event-split">
-        <img src={tableImg} alt="" loading="lazy" />
+        <img
+          src={tableImg}
+          srcSet={`${tableImgSmall} 768w, ${tableImg} 1254w`}
+          sizes="(max-width: 260px) 260px, (max-width: 800px) 100vw, (max-width: 840px) 420px, 50vw"
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
         <div className="event-split__text">
           <h2>{vi ? "Chúng tôi chuẩn bị cho bạn" : "What we arrange"}</h2>
           <ul>

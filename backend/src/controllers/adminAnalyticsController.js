@@ -1,5 +1,13 @@
 import { getRawPool } from '../db.js';
 
+// Checkout writes only the remaining balance to Payments after staff collect shares.
+const receiptRows = `
+    SELECT paid_at, amount_paid-COALESCE(change_given,0) AS amount
+    FROM dbo.Payments WHERE payment_status=N'Completed'
+    UNION ALL
+    SELECT paid_at, split_amount FROM dbo.BillSplits WHERE payment_status=N'Paid' AND paid_at IS NOT NULL
+`;
+
 // GET /api/admin/analytics/reservations
 export const getReservationsAnalytics = async (req, res) => {
     const { startDate, endDate } = req.query;
@@ -31,12 +39,11 @@ export const getRevenueAnalytics = async (req, res) => {
         const pool = await getRawPool();
         const request = pool.request();
         let query = `
-            SELECT CAST(paid_at AS DATE) as date, ISNULL(SUM(amount_paid-COALESCE(change_given,0)), 0) as daily_revenue 
-            FROM dbo.Payments 
-            WHERE payment_status = 'Completed'
+            SELECT CAST(paid_at AS DATE) as date, ISNULL(SUM(amount), 0) as daily_revenue
+            FROM (${receiptRows}) receipts
         `;
         if (startDate && endDate) {
-            query += ` AND paid_at >= @startDate AND paid_at < DATEADD(DAY,1,CONVERT(date,@endDate)) `;
+            query += ` WHERE paid_at >= @startDate AND paid_at < DATEADD(DAY,1,CONVERT(date,@endDate)) `;
             request.input('startDate', startDate);
             request.input('endDate', endDate);
         }
@@ -131,10 +138,9 @@ export const getAdminOverview = async (req, res) => {
             // Revenue: last 30 days + all time
             pool.request().query(`
                 SELECT
-                    ISNULL(SUM(CASE WHEN paid_at >= DATEADD(day, -30, SYSDATETIME()) THEN amount_paid-COALESCE(change_given,0) ELSE 0 END), 0) AS revenue_30d,
-                    ISNULL(SUM(amount_paid-COALESCE(change_given,0)), 0) AS revenue_all_time
-                FROM dbo.Payments
-                WHERE payment_status = N'Completed'
+                    ISNULL(SUM(CASE WHEN paid_at >= DATEADD(day, -30, SYSDATETIME()) THEN amount ELSE 0 END), 0) AS revenue_30d,
+                    ISNULL(SUM(amount), 0) AS revenue_all_time
+                FROM (${receiptRows}) receipts
             `),
             // Orders breakdown by status
             pool.request().query(`

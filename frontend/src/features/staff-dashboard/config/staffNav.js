@@ -9,7 +9,7 @@ import { getStaffSegment } from "./staffRoutes.js";
 export const STAFF_NAV = [
   {
     group: "Floor Operations",
-    roles: [STAFF_ROLE.RESTAURANT],
+    roles: [STAFF_ROLE.RESTAURANT, STAFF_ROLE.MANAGER, STAFF_ROLE.ADMIN],
     items: [
       { id: "reservations", label: "Reservations", segment: "reservations", icon: "calendar" },
       { id: "tables", label: "Tables", segment: "tables", icon: "grid" },

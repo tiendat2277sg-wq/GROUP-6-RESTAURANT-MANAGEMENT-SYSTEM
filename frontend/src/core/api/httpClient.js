@@ -10,6 +10,28 @@ function normalizeApiBaseUrl(value) {
 export const API_BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 const AUTH_STORAGE_KEY = "phurai_auth_user";
+const AUTH_NOTICE_KEY = "fuku_auth_notice";
+
+// After a session is dropped because its account no longer exists, tell the user why.
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  try {
+    if (sessionStorage.getItem(AUTH_NOTICE_KEY)) {
+      sessionStorage.removeItem(AUTH_NOTICE_KEY);
+      const vi = /^vi/i.test(localStorage.getItem("fuku.language") || "vi");
+      const showNotice = () => {
+        const box = document.createElement("div");
+        box.setAttribute("role", "alert");
+        box.textContent = vi
+          ? "Tài khoản không tồn tại hoặc đã bị xóa. Vui lòng đăng nhập bằng tài khoản khác."
+          : "This account does not exist or has been deleted. Please sign in with another account.";
+        box.style.cssText = "position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;max-width:90vw;padding:12px 18px;border-radius:12px;background:#7f1d1d;color:#fff;font:500 14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25)";
+        document.body.appendChild(box);
+        setTimeout(() => box.remove(), 8000);
+      };
+      if (document.body) showNotice(); else window.addEventListener("DOMContentLoaded", showNotice);
+    }
+  } catch { /* storage unavailable */ }
+}
 
 export function saveAuthUser(user, remember = false) {
   const storage = remember ? localStorage : sessionStorage;
@@ -129,12 +151,24 @@ export async function request(path, options = {}) {
 
   if (!response.ok) {
     if (response.status === 401 && !path.includes("/login") && !path.includes("/auth")) {
-      clearAuthUser();
-      window.location.href = "/";
-      return;
+      const sentAuth = String(headers.Authorization || headers.authorization || "").replace(/^Bearer /, "");
+      const sessionDead =
+        ["ACCOUNT_NOT_FOUND", "ACCOUNT_DEACTIVATED", "SESSION_REVOKED"].includes(data?.code) ||
+        /invalid (user|or expired) session/i.test(String(data?.error || data?.message || ""));
+      // Only drop the session when the server says the session itself is dead,
+      // and the rejected token is still the current one (another tab may have re-logged in).
+      if (sessionDead && (!sentAuth || sentAuth === getAuthToken())) {
+        if (data?.code === "ACCOUNT_NOT_FOUND") {
+          try { sessionStorage.setItem(AUTH_NOTICE_KEY, "1"); } catch { /* ignore */ }
+        }
+        clearAuthUser();
+        window.location.href = "/";
+        return;
+      }
+      console.warn("[auth] 401 on", path, data);
     }
 
-    const rawMessage = data.message || null;
+    const rawMessage = data.message || data.error || null;
     const message =
       sanitizeResponseMessage(rawMessage, response.status) ||
       (typeof data.errors === "object"

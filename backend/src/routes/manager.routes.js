@@ -44,7 +44,8 @@ import { approveQrSession } from '../controllers/qrSessionController.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { validateReservationUpdate } from '../middleware/validateReservation.js';
 import { createArea, updateArea, deactivateArea } from '../controllers/areaController.js';
-import { processRefund, emitRefundNotification } from '../services/refundService.js';
+import { queueDepositRefund, queueRejectedUpgradeRefund, confirmDepositRefund, emitRefundNotification } from '../services/refundService.js';
+import { getIO, userRoom } from '../socket.js';
 import { resolveUserId, requireUserId } from '../middleware/authMiddleware.js';
 import { getAccountabilityAudit } from '../controllers/managerAuditController.js';
 import pool from '../db.js';
@@ -257,11 +258,11 @@ router.get('/reservation-requests', requireManagerOrAdmin, async (req, res) => {
 /**
  * POST /api/manager/reservation-requests/:id/approve
  * Manager approves a financially-escalated request.
- * For cancel requests with deposit: triggers processRefund().
+ * Cancel approvals queue a refund for the amount already collected.
  * Body: { reason: string (mandatory), refund_amount?: number }
  */
-router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, async (req, res) => {
-  const requestId = Number(req.params.id);
+async function approveReservationRequest(req, res) {
+  const requestId = Number(req.changeRequestId ?? req.params.id);
   const managerId = req.user.user_id;
   const { reason, refund_amount } = req.body;
 
@@ -280,7 +281,7 @@ router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, async (r
               COALESCE(ua.email, r.contact_email, '') AS recipient_email,
               COALESCE(ua.full_name, r.contact_name, N'Guest') AS recipient_name
        FROM dbo.ReservationChangeRequests rcr WITH (UPDLOCK, ROWLOCK)
-       JOIN dbo.Reservations r ON rcr.reservation_id = r.reservation_id
+       JOIN dbo.Reservations r WITH (UPDLOCK, ROWLOCK) ON rcr.reservation_id = r.reservation_id
        LEFT JOIN dbo.UserAccounts ua ON ua.user_id = r.customer_id
        WHERE rcr.request_id = ?`,
       [requestId]
@@ -298,7 +299,12 @@ router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, async (r
     }
 
     // Apply the approved changes
-    if (rcr.request_type === 'Cancel') {
+    const isCancellation = rcr.request_type.toLowerCase() === 'cancel';
+    let refund = null;
+    if (isCancellation) {
+      if (!['Await Check-in', 'Confirmed', 'Reserved'].includes(rcr.reservation_status)) {
+        throw Object.assign(new Error('Only a reservation awaiting check-in can be cancelled here.'), { status: 409 });
+      }
       // Cancel the reservation
       await connection.query(
         `UPDATE dbo.Reservations
@@ -310,21 +316,11 @@ router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, async (r
       // Release tables
       await connection.query(
         `UPDATE dbo.RestaurantTables SET table_status = N'Available', updated_at = SYSDATETIME()
-         WHERE table_id IN (SELECT table_id FROM dbo.ReservationTables WHERE reservation_id = ?)`,
+         WHERE table_status=N'Reserved' AND table_id IN (SELECT table_id FROM dbo.ReservationTables WHERE reservation_id = ?)`,
         [rcr.reservation_id]
       );
-      // Process refund if deposit was collected
-      if (rcr.deposit_required && (refund_amount || rcr.deposit_amount)) {
-        await processRefund({
-          connection,
-          reservationId: rcr.reservation_id,
-          managerId,
-          amount: refund_amount || rcr.deposit_amount || 0,
-          reason: `Cancel approved by Manager: ${reason}`,
-          customerId: rcr.customer_id,
-          callerIp: req.ip || null,
-        });
-      }
+      refund = await queueDepositRefund({ connection, reservationId: rcr.reservation_id,
+        requestId, managerId, amount: refund_amount, deposit: rcr.deposit_amount });
     } else if (rcr.request_type === 'TableChange' && rcr.requested_table_id) {
       await connection.query(
         `UPDATE dbo.RestaurantTables
@@ -371,7 +367,7 @@ router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, async (r
       await connection.query(`UPDATE dbo.Reservations SET ${resUpdates.join(', ')} WHERE reservation_id = ?`, resParams);
     }
 
-    if (rcr.request_type === 'Cancel' || rcr.request_type === 'TableChange') {
+    if (isCancellation || rcr.request_type === 'TableChange') {
       const isStatusChange = rcr.request_type === 'TableChange' && ['Confirmed', 'Reserved', 'Pending Request'].includes(rcr.reservation_status)
         ? ", reservation_status = N'Await Check-in'"
         : "";
@@ -401,13 +397,13 @@ router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, async (r
       `INSERT INTO dbo.AuditLogs
          (user_id, action_name, target_table, target_id, old_value_json, new_value_json, ip_address, created_at)
        VALUES (?, N'MANAGER_APPROVED_CHANGE_REQUEST', N'ReservationChangeRequests', ?, NULL, ?, ?, SYSDATETIME())`,
-      [managerId, requestId, JSON.stringify({ request_type: rcr.request_type, reason }), req.ip || null]
+      [managerId, requestId, JSON.stringify({ request_type: rcr.request_type, reason, refund }), req.ip || null]
     );
 
     await connection.commit();
     connection.release();
 
-    if (rcr.request_type !== 'Cancel' && rcr.recipient_email) {
+    if (!isCancellation && rcr.recipient_email) {
       let parsedReason = {};
       try { parsedReason = rcr.reason ? JSON.parse(rcr.reason) : {}; } catch { parsedReason = {}; }
       const requestedChanges = parsedReason?.changes || {};
@@ -436,25 +432,26 @@ router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, async (r
       }).catch((e) => console.error("[manager/approve] Email failed:", e?.message));
     }
 
-    // Fire-and-forget notifications (all 3 emitted)
-    emitRefundNotification({ customerId: rcr.customer_id, reservationId: rcr.reservation_id, amount: refund_amount || rcr.deposit_amount, decision: 'ManagerApproved' });
-
-    return res.json({ success: true, message: 'Change request approved.' });
+    getIO()?.to("room:manager").to("room:staff").emit("reservation:request_resolved", {
+      reservation_id: rcr.reservation_id, request_id: requestId, request_type: rcr.request_type, decision: "ManagerApproved",
+    });
+    return res.json({ success: true, message: 'Change request approved.', refund });
   } catch (err) {
     try { await connection.rollback(); } catch { /* ignore */ }
     connection.release();
     console.error('[POST /manager/reservation-requests/:id/approve] Error:', err);
-    return res.status(500).json({ success: false, message: 'Could not approve change request.' });
+    return res.status(err.status || 500).json({ success: false, message: err.status ? err.message : 'Could not approve change request.' });
   }
-});
+}
+router.post('/reservation-requests/:id/approve', requireManagerOrAdmin, approveReservationRequest);
 
 /**
  * POST /api/manager/reservation-requests/:id/reject
  * Manager rejects a financially-escalated request. No changes applied, request closed.
  * Body: { reason: string (mandatory) }
  */
-router.post('/reservation-requests/:id/reject', requireManagerOrAdmin, async (req, res) => {
-  const requestId = Number(req.params.id);
+async function rejectReservationRequest(req, res) {
+  const requestId = Number(req.changeRequestId ?? req.params.id);
   const managerId = req.user.user_id;
   const { reason } = req.body;
 
@@ -486,6 +483,7 @@ router.post('/reservation-requests/:id/reject', requireManagerOrAdmin, async (re
       await connection.rollback(); connection.release();
       return res.status(409).json({ success: false, code: 'WRONG_STATE', message: `Request is in status '${rcr.request_status}', cannot reject.` });
     }
+    const refund = await queueRejectedUpgradeRefund(connection, { reservationId: rcr.reservation_id, requestId, managerId });
 
     await connection.query(
       `UPDATE dbo.Reservations
@@ -510,7 +508,7 @@ router.post('/reservation-requests/:id/reject', requireManagerOrAdmin, async (re
       `INSERT INTO dbo.AuditLogs
          (user_id, action_name, target_table, target_id, old_value_json, new_value_json, ip_address, created_at)
        VALUES (?, N'MANAGER_REJECTED_CHANGE_REQUEST', N'ReservationChangeRequests', ?, NULL, ?, ?, SYSDATETIME())`,
-      [managerId, requestId, JSON.stringify({ request_type: rcr.request_type, reason }), req.ip || null]
+      [managerId, requestId, JSON.stringify({ request_type: rcr.request_type, reason, refund }), req.ip || null]
     );
 
     await connection.commit();
@@ -520,7 +518,7 @@ router.post('/reservation-requests/:id/reject', requireManagerOrAdmin, async (re
     try {
       const io = (await import('../socket.js')).getIO();
       if (io && rcr.customer_id) {
-        io.to(`room:user:${rcr.customer_id}`).emit('reservation:request_rejected', {
+        io.to(userRoom(rcr.customer_id)).emit('reservation:request_resolved', {
           reservation_id: rcr.reservation_id,
           request_id: requestId,
           request_type: rcr.request_type,
@@ -556,12 +554,117 @@ router.post('/reservation-requests/:id/reject', requireManagerOrAdmin, async (re
       }
     } catch { /* ignore */ }
 
-    return res.json({ success: true, message: 'Change request rejected.' });
+    return res.json({ success: true, message: 'Change request rejected.', refund });
   } catch (err) {
     try { await connection.rollback(); } catch { /* ignore */ }
     connection.release();
     console.error('[POST /manager/reservation-requests/:id/reject] Error:', err);
     return res.status(500).json({ success: false, message: 'Could not reject change request.' });
+  }
+}
+router.post('/reservation-requests/:id/reject', requireManagerOrAdmin, rejectReservationRequest);
+
+router.patch('/reservations/:id/resolve-cancel', requireManagerOrAdmin, async (req, res) => {
+  const reservationId = Number(req.params.id);
+  const { decision } = req.body ?? {};
+  if (!Number.isSafeInteger(reservationId) || reservationId < 1 || !['process', 'reject'].includes(decision)) {
+    return res.status(400).json({ success: false, message: 'Invalid cancellation decision.' });
+  }
+  const [[request]] = await pool.query(`
+    SELECT TOP 1 request_id FROM dbo.ReservationChangeRequests
+    WHERE reservation_id=? AND LOWER(request_type)=N'cancel' AND request_status IN (N'Pending',N'PendingManagerApproval')
+    ORDER BY request_id DESC;`, [reservationId]);
+  if (!request) return res.status(409).json({ success: false, message: 'No pending cancellation request.' });
+  req.changeRequestId = request.request_id;
+  req.body.reason = String(req.body.reason || (decision === 'process' ? 'Cancellation approved' : 'Cancellation declined')).trim();
+  return decision === 'process' ? approveReservationRequest(req, res) : rejectReservationRequest(req, res);
+});
+
+const paymentReviewActions = "N'RESERVATION_DEPOSIT_REVIEW', N'PAYOS_ORDER_PAYMENT_REVIEW', N'ORDER_TRANSFER_REVIEW'";
+
+router.get('/payment-reviews', requireManagerOrAdmin, async (_req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT TOP (100) CONVERT(varchar(20), a.audit_log_id) AS audit_log_id, a.target_table, a.target_id, a.created_at,
+        JSON_VALUE(a.new_value_json, '$.order_code') AS order_code,
+        COALESCE(JSON_VALUE(a.new_value_json, '$.transaction_ref'), JSON_VALUE(a.new_value_json, '$.reference')) AS transaction_ref,
+        JSON_VALUE(a.new_value_json, '$.amount') AS amount, JSON_VALUE(a.new_value_json, '$.reason') AS reason,
+        JSON_VALUE(a.new_value_json, '$.paid_at') AS paid_at
+      FROM dbo.AuditLogs a
+      WHERE a.action_name IN (${paymentReviewActions})
+        AND NOT EXISTS (SELECT 1 FROM dbo.AuditLogs resolved
+          WHERE resolved.action_name=N'PAYMENT_REVIEW_RESOLVED' AND resolved.target_table=N'AuditLogs'
+            AND JSON_VALUE(resolved.new_value_json, '$.review_id')=CONVERT(varchar(20), a.audit_log_id))
+      ORDER BY a.audit_log_id;`);
+    res.json({success:true, data:rows});
+  } catch (error) {
+    console.error('[payment reviews]', error.message);
+    res.status(500).json({success:false, message:'Could not load payment reviews.'});
+  }
+});
+
+router.post('/payment-reviews/:id/resolve', requireManagerOrAdmin, async (req, res) => {
+  const id = req.params.id;
+  const bankReference = String(req.body?.bank_reference ?? '').trim();
+  const note = String(req.body?.note ?? '').trim();
+  if (!/^[1-9]\d{0,17}$/.test(id) || bankReference.length < 4 || bankReference.length > 100
+      || note.length < 4 || note.length > 500) {
+    return res.status(400).json({success:false, message:'A valid bank reference and reconciliation note are required.'});
+  }
+  try {
+    const details = JSON.stringify({review_id:id, bank_reference:bankReference, note, resolution:'refund_sent'});
+    const [[result]] = await pool.query(`
+      SET XACT_ABORT ON;
+      BEGIN TRANSACTION;
+      DECLARE @id bigint = CONVERT(bigint, ?);
+      DECLARE @details nvarchar(max) = ?;
+      DECLARE @ok bit = 0;
+      IF EXISTS (SELECT 1 FROM dbo.AuditLogs WITH (UPDLOCK, HOLDLOCK)
+                 WHERE audit_log_id=@id AND action_name IN (${paymentReviewActions}))
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM dbo.AuditLogs WHERE action_name=N'PAYMENT_REVIEW_RESOLVED'
+              AND target_table=N'AuditLogs' AND JSON_VALUE(new_value_json, '$.review_id')=CONVERT(varchar(20), @id))
+          INSERT dbo.AuditLogs (user_id, action_name, target_table, new_value_json)
+          VALUES (?, N'PAYMENT_REVIEW_RESOLVED', N'AuditLogs', @details);
+        SET @ok = 1;
+      END
+      COMMIT;
+      SELECT @ok AS resolved;`, [id, details, req.user.user_id]);
+    if (!result.resolved) return res.status(404).json({success:false, message:'Payment review not found.'});
+    res.json({success:true});
+  } catch (error) {
+    console.error('[resolve payment review]', error.message);
+    res.status(500).json({success:false, message:'Could not resolve payment review.'});
+  }
+});
+
+router.get('/deposit-refunds', requireManagerOrAdmin, async (_req, res) => {
+  const [rows] = await pool.query(`
+    SELECT p.payment_id,p.reservation_id,p.amount_paid,p.payment_status,p.created_at,p.paid_at,
+      r.order_code,r.contact_name,
+      CASE WHEN p.transaction_ref LIKE N'REFUND-PENDING:UPGRADE:%' THEN N'Upgrade' ELSE N'Deposit' END AS refund_kind
+    FROM dbo.Payments p JOIN dbo.Reservations r ON r.reservation_id=p.reservation_id
+    WHERE p.order_id IS NULL AND p.payment_status=N'Pending' AND p.transaction_ref LIKE N'REFUND-PENDING:%'
+    ORDER BY p.created_at,p.payment_id;`);
+  return res.json({ success: true, data: rows });
+});
+
+router.post('/deposit-refunds/:id/confirm', requireManagerOrAdmin, async (req, res) => {
+  const paymentId = Number(req.params.id);
+  if (!Number.isSafeInteger(paymentId) || paymentId < 1) return res.status(400).json({ success: false, message: 'Invalid refund.' });
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const payment = await confirmDepositRefund({ connection, paymentId, managerId: req.user.user_id, bankReference: req.body?.bank_reference });
+    await connection.commit();
+    if (payment) emitRefundNotification(payment);
+    return res.json({ success: true, status: 'Refunded' });
+  } catch (err) {
+    await connection.rollback();
+    if (!err.status) console.error('[confirm deposit refund]', err);
+    return res.status(err.status || 500).json({ success: false, message: err.status ? err.message : 'Could not confirm deposit refund.' });
+  } finally {
+    connection.release();
   }
 });
 

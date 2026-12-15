@@ -50,23 +50,52 @@ function ChartSkeleton({ type = 'area' }) {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-const STATUS_CLASSES = {
-  Completed: 'bg-emerald-100 text-emerald-700',
-  Paid: 'bg-emerald-100 text-emerald-700',
-  Served: 'bg-emerald-100 text-emerald-700',
-  'Await Check-in': 'bg-blue-100 text-blue-700',
-  Dining: 'bg-purple-100 text-purple-700',
-  Cancelled: 'bg-red-100 text-red-700',
-  'No Show': 'bg-red-100 text-red-700',
-  Failed: 'bg-red-100 text-red-700',
+const STATUS_META = {
+  Completed:          { vi: 'Hoàn tất',          en: 'Completed',        tone: 'success' },
+  Paid:               { vi: 'Đã thanh toán',     en: 'Paid',             tone: 'success' },
+  Served:             { vi: 'Đã phục vụ',        en: 'Served',           tone: 'success' },
+  Open:               { vi: 'Đang phục vụ',      en: 'In progress',      tone: 'active' },
+  Pending:            { vi: 'Đang xử lý',        en: 'Processing',       tone: 'pending' },
+  Preparing:          { vi: 'Đang chuẩn bị',     en: 'Preparing',        tone: 'active' },
+  Dining:             { vi: 'Đang dùng bữa',     en: 'Dining',           tone: 'active' },
+  'Await Check-in':   { vi: 'Chờ nhận bàn',      en: 'Awaiting arrival', tone: 'info' },
+  Confirmed:          { vi: 'Đã xác nhận',       en: 'Confirmed',        tone: 'info' },
+  'Awaiting Deposit': { vi: 'Chờ đặt cọc',       en: 'Awaiting deposit', tone: 'pending' },
+  'Pending Payment':  { vi: 'Chờ thanh toán',    en: 'Awaiting payment', tone: 'pending' },
+  Unpaid:             { vi: 'Chưa thanh toán',   en: 'Unpaid',           tone: 'pending' },
+  Cancelled:          { vi: 'Đã huỷ',            en: 'Cancelled',        tone: 'danger' },
+  'No Show':          { vi: 'Không đến',         en: 'No-show',          tone: 'danger' },
+  Failed:             { vi: 'Thất bại',          en: 'Failed',           tone: 'danger' },
 };
-function statusClass(s) { return STATUS_CLASSES[s] ?? 'bg-yellow-100 text-yellow-700'; }
+const TONE_CLASSES = {
+  success: 'fk-status--success',
+  active:  'fk-status--active',
+  info:    'fk-status--info',
+  pending: 'fk-status--pending',
+  danger:  'fk-status--danger',
+};
+function statusInfo(s, language, createdAt) {
+  // Đơn còn "Open" nhưng đã tạo từ hơn 12 giờ trước => bữa ăn đã kết thúc, đơn chưa được đóng/thanh toán.
+  if (s === 'Open' && createdAt) {
+    const t = new Date(createdAt).getTime();
+    if (Number.isFinite(t) && Date.now() - t > 12 * 3600 * 1000) {
+      return { label: language === 'en' ? 'Not settled' : 'Chưa tất toán', cls: TONE_CLASSES.pending };
+    }
+  }
+  const m = STATUS_META[s];
+  if (!m) return { label: s || '—', cls: TONE_CLASSES.pending };
+  return { label: language === 'en' ? m.en : m.vi, cls: TONE_CLASSES[m.tone] };
+}
+function isFailedStatus(s) { return s === 'Cancelled' || s === 'No Show' || s === 'Failed'; }
 function fmtVND(amount) { return `${Math.round(amount || 0).toLocaleString('vi-VN')} VND`; }
-function fmtDate(d) {
+function fmtDate(d, language = 'vi') {
   if (!d) return '';
   const parsed = new Date(d);
   if (!isValid(parsed)) return '';
-  return format(parsed, 'MMM d, yyyy · h:mm a');
+  return language === 'en' ? format(parsed, 'MMM d, yyyy · h:mm a') : format(parsed, 'dd/MM/yyyy · HH:mm');
+}
+function fmtMonth(d, language = 'vi') {
+  return language === 'en' ? format(d, 'MMMM yyyy') : `Tháng ${format(d, 'M')}, ${format(d, 'yyyy')}`;
 }
 
 // ── Skeleton Components ───────────────────────────────────────────────────────
@@ -113,7 +142,7 @@ function DashboardSkeleton() {
 
 // ── Orders Summary Category Details Modal (Apple-style right-slide full page overlay) ────
 function OrdersSummaryCategoryDetailsModal({ userId, dateFilter, category, onClose }) {
-  const { translateLabel } = useLanguage();
+  const { translateLabel, language } = useLanguage();
   const isOpen = category !== null;
   const [activeCategory, setActiveCategory] = useState(null);
   const [items, setItems] = useState([]);
@@ -172,18 +201,16 @@ function OrdersSummaryCategoryDetailsModal({ userId, dateFilter, category, onClo
   return (
     <motion.div
       ref={panelRef}
-      className="fixed top-0 right-0 bottom-0 z-[200] w-full max-w-lg bg-white shadow-2xl flex flex-col border-l border-gray-100"
+      className="fixed top-0 right-0 bottom-0 z-[200] w-full max-w-lg shadow-2xl flex flex-col fk-history"
       initial={{ x: '100%' }}
       animate={{ x: isOpen ? 0 : '100%' }}
       transition={{ type: 'spring', stiffness: 300, damping: 32 }}
     >
-      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-none">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-[#8c764b]/10 flex items-center justify-center">
-            <ShoppingBag size={16} className="text-[#8c764b]" />
-          </div>
-          <div>
-            <div className="h-6 overflow-hidden relative min-w-[120px]">
+      <div className="fk-history__head">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <span className="fk-history__badge"><ShoppingBag size={18} /></span>
+          <div className="fk-history__titles">
+            <div className="h-7 overflow-hidden relative min-w-[120px]">
               <AnimatePresence mode="wait">
                 <motion.h2
                   key={activeCategory}
@@ -191,24 +218,26 @@ function OrdersSummaryCategoryDetailsModal({ userId, dateFilter, category, onClo
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
                   transition={{ duration: 0.15 }}
-                  className="font-bold text-gray-900 text-base capitalize absolute left-0 right-0 truncate"
+                  className="fk-history__title-anim"
                 >
-                  {activeCategory || 'Category'} {translateLabel("Details")}
+                  {translateLabel(activeCategory || 'Category')}
                 </motion.h2>
               </AnimatePresence>
             </div>
-            <p className="text-xs text-gray-400">{translateLabel("Purchased items breakdown (")}{translateLabel(dateFilter.label)})</p>
+            <p>{translateLabel("Purchased items breakdown (")}{translateLabel(dateFilter.label)})</p>
           </div>
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors"
+          className="fk-history__close"
+          aria-label={translateLabel("Close")}
         >
-          <X size={16} className="text-gray-600" />
+          <X size={18} />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-3 relative">
+      <div className="fk-history__body relative">
         <AnimatePresence mode="wait">
           {loading ? (
             <motion.div
@@ -253,15 +282,15 @@ function OrdersSummaryCategoryDetailsModal({ userId, dateFilter, category, onClo
               {items.map((d, idx) => (
                 <div
                   key={`${d.dish_id}-${idx}`}
-                  className="flex items-center justify-between px-4 py-3 bg-gray-50 rounded-xl"
+                  className="fk-dish fk-dish--card"
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-gray-800 truncate">{d.dish_name}</p>
-                    <p className="text-[10px] text-gray-400 mt-0.5">{fmtDate(d.created_at)}</p>
+                    <p className="fk-dish__name">{d.dish_name}</p>
+                    <p className="fk-dish__cat">{fmtDate(d.created_at, language)}</p>
                   </div>
                   <div className="text-right flex-none">
-                    <p className="text-sm font-bold text-[#8c764b]">{d.quantity}x</p>
-                    <p className="text-[10px] text-gray-400">{fmtVND(d.subtotal)}</p>
+                    <p className="fk-dish__price">{fmtVND(d.subtotal)}</p>
+                    <p className="fk-dish__qty">× {d.quantity}</p>
                   </div>
                 </div>
               ))}
@@ -275,7 +304,7 @@ function OrdersSummaryCategoryDetailsModal({ userId, dateFilter, category, onClo
 
 // ── Activity Item Row (expandable) ────────────────────────────────────────────
 function ActivityItemRow({ item, userId }) {
-  const { translateLabel } = useLanguage();
+  const { translateLabel, language } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const [dishes, setDishes] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -298,52 +327,50 @@ function ActivityItemRow({ item, userId }) {
   }, [expanded, dishes, userId, item, canExpand]);
 
   return (
-    <div className={`rounded-xl border transition-all duration-200 ${
-      expanded ? 'border-[#8c764b]/20 bg-amber-50/30' : 'border-transparent hover:bg-gray-50'
-    }`}>
+    <div className={`fk-activity ${expanded ? 'is-expanded' : ''}`}>
       <button
+        type="button"
         onClick={canExpand ? handleExpand : undefined}
-        className={`w-full flex items-center justify-between p-2.5 text-left ${canExpand ? 'cursor-pointer' : 'cursor-default'}`}
+        className={`fk-activity__row ${canExpand ? 'is-clickable' : ''}`}
       >
-        <div className="flex items-center gap-3">
-          {(() => {
-            const isFailed = item.status === 'Cancelled' || item.status === 'No Show' || item.status === 'Failed';
-            const iconContainerClass = isFailed 
-              ? 'bg-red-50 border-red-100 text-red-600' 
-              : (isReservation ? 'bg-blue-50 border-blue-100 text-blue-600' : 'bg-amber-50 border-amber-100 text-amber-700');
-            return (
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-sm border flex-none ${iconContainerClass}`}>
-                {isFailed 
-                  ? (isReservation ? <CalendarX size={16} /> : <XCircle size={16} />) 
-                  : (isReservation ? <CalendarCheck size={16} /> : <ShoppingBag size={16} />)
-                }
-              </div>
-            );
-          })()}
-          <div className="text-left">
-            <p className="font-bold text-sm text-gray-800 flex items-center gap-1.5 flex-wrap">
-              <span>{translateLabel(isReservation ? (item.source === 'Walk-in' ? 'Walk-in Reservation' : 'Reservation') : 'Order')} #{item.id}</span>
-              {item.source === 'Walk-in' && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">{translateLabel("Walk-in")}</span>
-              )}
-              {item.table_number && <span className="text-xs font-medium text-gray-400">{translateLabel("· Table")} {item.table_number}</span>}
-            </p>
-            <p className="text-xs text-gray-400 mt-0.5">{fmtDate(item.created_at)}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 text-right">
-          <div>
-            <p className="font-bold text-sm text-gray-900">{fmtVND(item.amount)}</p>
-            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${statusClass(item.status)}`}>
-              {item.status}
+        {(() => {
+          const failed = isFailedStatus(item.status);
+          const kind = failed ? 'is-failed' : (isReservation ? 'is-reservation' : 'is-order');
+          return (
+            <span className={`fk-activity__icon ${kind}`}>
+              {failed
+                ? (isReservation ? <CalendarX size={18} /> : <XCircle size={18} />)
+                : (isReservation ? <CalendarCheck size={18} /> : <ShoppingBag size={18} />)}
             </span>
-          </div>
+          );
+        })()}
+        <span className="fk-activity__main">
+          <span className="fk-activity__title">
+            <span className="fk-activity__name">
+              {translateLabel(isReservation ? 'Reservation' : 'Order')} <span className="fk-activity__id">#{item.id}</span>
+            </span>
+            {item.source === 'Walk-in' && (
+              <span className="fk-activity__tag">{translateLabel("Walk-in")}</span>
+            )}
+          </span>
+          <span className="fk-activity__meta">
+            {item.table_number && <span className="fk-activity__table">{translateLabel("Table")} {item.table_number}</span>}
+            <span>{fmtDate(item.created_at, language)}</span>
+          </span>
+        </span>
+        <span className="fk-activity__side">
+          <span className="fk-activity__amount">{fmtVND(item.amount)}</span>
+          {(() => { const st = statusInfo(item.status, language, item.created_at); return (
+            <span className={`fk-status ${st.cls}`}><i aria-hidden="true" />{st.label}</span>
+          ); })()}
+        </span>
+        <span className="fk-activity__chev">
           {canExpand && (
-            <motion.div animate={{ rotate: expanded ? 90 : 0 }} transition={{ duration: 0.2 }}>
-              <ChevronRight size={14} className="text-gray-400 flex-none" />
-            </motion.div>
+            <motion.span style={{ display: 'inline-flex' }} animate={{ rotate: expanded ? 90 : 0 }} transition={{ duration: 0.2 }}>
+              <ChevronRight size={16} />
+            </motion.span>
           )}
-        </div>
+        </span>
       </button>
 
       <AnimatePresence>
@@ -355,12 +382,12 @@ function ActivityItemRow({ item, userId }) {
             transition={{ type: 'spring', stiffness: 350, damping: 35 }}
             className="overflow-hidden"
           >
-            <div className="mx-2.5 mb-2.5 bg-white rounded-xl border border-gray-100 overflow-hidden shadow-sm">
+            <div className="fk-activity__detail">
               {meta && isReservation && (
-                <div className="px-3 py-2 border-b border-gray-100 flex items-center gap-4 flex-wrap text-xs text-gray-500 bg-gray-50/60">
-                  {meta.reservation_start_at && <span>📅 {format(new Date(meta.reservation_start_at), 'MMM d, yyyy h:mm a')}</span>}
-                  {meta.guest_count && <span>👥 {meta.guest_count} {translateLabel("guests")}</span>}
-                  {meta.table_number && <span>{translateLabel("🪑 Table")} {meta.table_number}</span>}
+                <div className="fk-activity__detail-meta">
+                  {meta.reservation_start_at && <span><Calendar size={13} /> {fmtDate(meta.reservation_start_at, language)}</span>}
+                  {meta.guest_count && <span>{meta.guest_count} {translateLabel("guests")}</span>}
+                  {meta.table_number && <span>{translateLabel("Table")} {meta.table_number}</span>}
                 </div>
               )}
               {loading && <div className="divide-y divide-gray-50">{[1,2,3].map(k => <DishSkeletonRow key={k}/>)}</div>}
@@ -378,22 +405,22 @@ function ActivityItemRow({ item, userId }) {
                         initial={{ opacity: 0, x: -8 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: idx * 0.04 }}
-                        className="flex items-center gap-3 px-3 py-2.5"
+                        className="fk-dish"
                       >
                         {resolvedImg ? (
-                          <img src={resolvedImg} alt={d.dish_name} className="w-8 h-8 rounded-lg object-cover flex-none" />
+                          <img src={resolvedImg} alt={d.dish_name} className="fk-dish__img" />
                         ) : (
-                          <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center flex-none">
-                            <UtensilsCrossed size={12} className="text-gray-400" />
+                          <div className="fk-dish__img fk-dish__img--empty">
+                            <UtensilsCrossed size={14} />
                           </div>
                         )}
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-gray-800 truncate">{d.dish_name}</p>
-                          {d.category_name && <p className="text-[10px] text-gray-400 capitalize">{d.category_name}</p>}
+                          <p className="fk-dish__name">{d.dish_name}</p>
+                          {d.category_name && <p className="fk-dish__cat">{translateLabel(d.category_name)}</p>}
                         </div>
                         <div className="text-right flex-none">
-                          <p className="text-xs font-bold text-gray-800">{fmtVND(d.subtotal)}</p>
-                          <p className="text-[10px] text-gray-400">{d.quantity}{translateLabel("x ·")} {fmtVND(d.unit_price)}</p>
+                          <p className="fk-dish__price">{fmtVND(d.subtotal)}</p>
+                          <p className="fk-dish__qty">{d.quantity} × {fmtVND(d.unit_price)}</p>
                         </div>
                       </motion.div>
                     );
@@ -401,16 +428,16 @@ function ActivityItemRow({ item, userId }) {
                 </div>
               )}
               {!loading && dishes && dishes.length === 0 && (
-                <div className="py-4 text-center text-xs text-gray-400">{translateLabel("No items recorded")}</div>
+                <div className="fk-activity__empty">{translateLabel("No items recorded")}</div>
               )}
               {!loading && meta && (
-                <div className="px-3 py-2 border-t border-gray-100 bg-gray-50/60 flex justify-between items-center">
-                  <span className="text-xs text-gray-500 font-medium">
+                <div className="fk-activity__total">
+                  <span>
                     {translateLabel(isReservation ? 'Total Paid (Deposit)' : 'Total Paid')}
                   </span>
-                  <span className="text-sm font-bold text-[#8c764b]">
+                  <strong>
                     {fmtVND(isReservation ? meta.total_paid : meta.total_amount)}
-                  </span>
+                  </strong>
                 </div>
               )}
             </div>
@@ -423,7 +450,7 @@ function ActivityItemRow({ item, userId }) {
 
 // ── Activity History Modal ────────────────────────────────────────────────────
 function ActivityHistoryModal({ userId, onClose }) {
-  const { translateLabel } = useLanguage();
+  const { translateLabel, language } = useLanguage();
   const [allActivity, setAllActivity] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -450,12 +477,12 @@ function ActivityHistoryModal({ userId, onClose }) {
     const groups = {};
     allActivity.forEach(item => {
       const d = new Date(item.created_at);
-      const key = isValid(d) ? format(d, 'MMMM yyyy') : 'Unknown';
+      const key = isValid(d) ? fmtMonth(d, language) : translateLabel('Unknown');
       if (!groups[key]) groups[key] = [];
       groups[key].push(item);
     });
     return Object.entries(groups);
-  }, [allActivity]);
+  }, [allActivity, language, translateLabel]);
 
   return (
     <motion.div
@@ -465,38 +492,31 @@ function ActivityHistoryModal({ userId, onClose }) {
       exit={{ opacity: 0 }}
     >
       <motion.div
-        className="absolute inset-0 bg-black/40"
+        className="absolute inset-0 bg-[#1c1810]/45 backdrop-blur-[2px]"
         onClick={onClose}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
       />
       <motion.div
-        className="relative z-10 w-full max-w-lg bg-white shadow-2xl flex flex-col"
+        className="relative z-10 w-full max-w-lg shadow-2xl flex flex-col fk-history"
         initial={{ x: '100%' }}
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', stiffness: 320, damping: 35 }}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-none">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-[#8c764b]/10 flex items-center justify-center">
-              <History size={16} className="text-[#8c764b]" />
-            </div>
-            <div>
-              <h2 className="font-bold text-gray-900 text-base">{translateLabel("Activity History")}</h2>
-              <p className="text-xs text-gray-400">{translateLabel("All your transactions & reservations")}</p>
-            </div>
+        <div className="fk-history__head">
+          <span className="fk-history__badge"><History size={18} /></span>
+          <div className="fk-history__titles">
+            <h2>{translateLabel("Activity History")}</h2>
+            <p>{translateLabel("All your transactions & reservations")}</p>
           </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors"
-          >
-            <X size={16} className="text-gray-600" />
+          <button type="button" onClick={onClose} className="fk-history__close" aria-label={translateLabel("Close")}>
+            <X size={18} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-3">
+        <div className="fk-history__body">
           {loading && <div className="flex flex-col gap-1">{[1,2,3,4,5].map(k => <ItemSkeleton key={k}/>)}</div>}
           {error && <div className="py-12 text-center text-sm text-gray-400">{error}</div>}
           {!loading && !error && grouped.length === 0 && (
@@ -507,8 +527,8 @@ function ActivityHistoryModal({ userId, onClose }) {
           )}
           {!loading && !error && grouped.map(([month, items]) => (
             <div key={month} className="mb-5">
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2 px-1">{month}</p>
-              <div className="flex flex-col gap-1">
+              <p className="fk-history__month"><span>{month}</span></p>
+              <div className="fk-activity-list">
                 {items.map((item, idx) => (
                   <motion.div
                     key={`${item.type}-${item.id}-${idx}`}
@@ -756,7 +776,7 @@ const CustomerDashboard = () => {
   const { summary, trend, categories, activity } = data || {};
 
   return (
-    <div className={`h-full flex flex-col overflow-hidden p-4 gap-4 bg-[#f3f4f6] customer-dashboard ${isRefetching ? 'opacity-85 pointer-events-none' : ''}`}>
+    <div className={`flex-1 min-h-0 w-full flex flex-col overflow-y-auto p-4 gap-4 bg-[#f3f4f6] customer-dashboard ${isRefetching ? 'opacity-85 pointer-events-none' : ''}`}>
 
       {/* History Overlay */}
       <AnimatePresence>
@@ -820,7 +840,7 @@ const CustomerDashboard = () => {
       </div>
 
       {/* Middle Row: Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 flex-[2] min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 flex-none min-h-[320px]">
 
         {/* Orders Summary */}
         <div className="col-span-1 lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-col min-h-0 overflow-hidden orders-summary-container">
@@ -830,7 +850,7 @@ const CustomerDashboard = () => {
               <p className="text-xs text-gray-400 mt-1">{translateLabel("Breakdown of your recent orders")}</p>
             </div>
           </div>
-          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {categories && categories.length > 0 ? (
               <OrderCategoryChart data={categories} onCategoryClick={setSelectedCategory} />
             ) : (
@@ -864,7 +884,7 @@ const CustomerDashboard = () => {
       </div>
 
       {/* Bottom Row: Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-[1] min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-none min-h-[300px]">
         <div className="col-span-1 lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-col min-h-0">
           <div className="flex justify-between items-center mb-3 flex-none">
             <div>
@@ -874,12 +894,12 @@ const CustomerDashboard = () => {
             {/* History button */}
             <button
               onClick={() => setHistoryOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#8c764b]/30 text-[#8c764b] hover:bg-[#8c764b]/10 transition-colors text-xs font-semibold"
+              className="fk-history-btn"
             >
               <History size={13} /> {translateLabel("History")}
             </button>
           </div>
-          <div className="flex flex-col gap-1 overflow-y-auto flex-1 pr-1">
+          <div className="fk-activity-list overflow-y-auto flex-1 pr-1 max-h-[260px]">
             {!activity || activity.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-gray-400 gap-2">
                 <History size={28} className="opacity-30" />
@@ -894,7 +914,7 @@ const CustomerDashboard = () => {
           </div>
         </div>
 
-        <div className="col-span-1 bg-gray-800 rounded-2xl shadow-lg p-5 flex flex-col justify-between text-white relative overflow-hidden flex-none lg:flex-auto">
+        <div className="col-span-1 customer-dashboard__manage rounded-2xl shadow-lg p-5 flex flex-col justify-between text-white relative overflow-hidden flex-none lg:flex-auto">
           <div className="absolute top-4 right-4 w-20 h-20 bg-white/5 rounded-3xl border border-white/10 rotate-12"></div>
           <div className="absolute bottom-4 right-12 w-28 h-28 bg-white/5 rounded-3xl border border-white/10 -rotate-12"></div>
           <div className="z-10 relative">

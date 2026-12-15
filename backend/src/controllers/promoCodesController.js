@@ -72,7 +72,7 @@ export const checkPromoCodeValidity = async (code, orderValue, context = 'All') 
   }
 
   // Stage 2.5: Scope Check
-  if (context !== 'All' && data.applicable_to !== 'All' && data.applicable_to !== context) {
+  if (context !== 'All' && !['All', 'Both', context].includes(data.applicable_to)) {
     return { isValid: false, message: `This promo code is only applicable to ${data.applicable_to.toLowerCase()}s.` };
   }
 

@@ -11,6 +11,14 @@ import jwt from 'jsonwebtoken';
 import { getRawPool } from '../db.js';
 import sql from '../sql-driver.js';
 
+export async function readKdsDevice(claims) {
+  const pool = await getRawPool();
+  const {recordset:[device]} = await pool.request().input('deviceId', sql.Int, claims.device_id)
+    .query(`SELECT device_id, device_name, is_active, station_category_ids, session_version
+      FROM dbo.KitchenDevices WHERE device_id=@deviceId`);
+  return device;
+}
+
 export const requireKdsDevice = async (req, res, next) => {
   const header = req.headers['authorization'];
   if (!header?.startsWith('Bearer ')) {
@@ -34,22 +42,12 @@ export const requireKdsDevice = async (req, res, next) => {
   }
 
   // DB lookup for real-time revocation (one indexed PK read per request)
-  let pool;
   try {
-    pool = await getRawPool();
-    const result = await pool.request()
-      .input('deviceId', sql.Int, decoded.device_id)
-      .query(`
-        SELECT device_id, device_name, is_active, station_category_ids
-        FROM dbo.KitchenDevices
-        WHERE device_id = @deviceId
-      `);
-
-    const device = result.recordset[0];
+    const device = await readKdsDevice(decoded);
     if (!device) {
       return res.status(403).json({ success: false, message: 'KDS device not found.' });
     }
-    if (!device.is_active) {
+    if (!device.is_active || Number(device.session_version) !== Number(decoded.sessionVersion ?? 0)) {
       return res.status(403).json({
         success: false,
         message: 'This KDS device has been disabled by an administrator.',
@@ -76,6 +74,7 @@ export const requireKdsDevice = async (req, res, next) => {
     };
 
     // Update last_active_at (fire-and-forget — don't block the request)
+    const pool = await getRawPool();
     pool.request()
       .input('deviceId', sql.Int, device.device_id)
       .query(`UPDATE dbo.KitchenDevices SET last_active_at = SYSDATETIME() WHERE device_id = @deviceId`)

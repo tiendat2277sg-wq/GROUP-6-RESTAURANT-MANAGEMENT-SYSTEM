@@ -20,6 +20,7 @@
 import sql from '../sql-driver.js';
 import { getRawPool } from '../db.js';
 import { getDefaultErtDurationMin } from '../constants/ertConfig.js';
+import { sqlLocalDateTime } from '../utils/sqlLocalDateTime.js';
 
 // Default buffer if the setting is missing from DB
 const DEFAULT_BUFFER_MIN = 15;
@@ -88,8 +89,7 @@ export async function openOccupancySession({
   inputDurationMin = null,
   checkInAt = null,
 }) {
-  const pool = await getRawPool();
-  const bufferMin = await loadBufferMin(pool);
+  const bufferMin = await loadBufferMin(transaction);
   const estimatedDurationMin = (Number(inputDurationMin) > 0)
     ? Number(inputDurationMin)
     : getDefaultDurationMin(guestCount);
@@ -97,15 +97,15 @@ export async function openOccupancySession({
   const now = checkInAt || new Date();
   const estimatedReleaseAt = computeEstimatedReleaseAt(now, estimatedDurationMin, bufferMin);
 
-  const req = new sql.Request(transaction);
+  const req = transaction.request();
   req.input('tableId',             sql.SmallInt,   tableId);
   req.input('reservationId',       sql.Int,        reservationId);
   req.input('orderId',             sql.Int,        orderId);
   req.input('guestCount',          sql.TinyInt,    Math.min(guestCount, 255));
   req.input('estimatedDurationMin',sql.Int,        estimatedDurationMin);
   req.input('bufferMin',           sql.Int,        bufferMin);
-  req.input('checkInAt',           sql.DateTime2,  now);
-  req.input('estimatedReleaseAt',  sql.DateTime2,  estimatedReleaseAt);
+  req.input('checkInAt',           sql.VarChar(19), sqlLocalDateTime(now));
+  req.input('estimatedReleaseAt',  sql.VarChar(19), sqlLocalDateTime(estimatedReleaseAt));
 
   const result = await req.query(`
     DECLARE @SessionOut TABLE (session_id INT);
@@ -124,60 +124,6 @@ export async function openOccupancySession({
   console.log(
     `[tableReleaseService] Opened session #${sessionId} for table ${tableId}: ` +
     `${estimatedDurationMin}min dining + ${bufferMin}min buffer = release at ${estimatedReleaseAt.toISOString()}`
-  );
-
-  return { sessionId, estimatedReleaseAt, estimatedDurationMin, bufferMin };
-}
-
-/**
- * Opens a new TableOccupancySession using a direct pool connection (no transaction).
- * Use this in contexts where only a pool-wrapper connection is available (e.g., check-in flow).
- *
- * @param {object} params - Same as openOccupancySession except no transaction field
- */
-export async function openOccupancySessionDirect({
-  tableId,
-  reservationId = null,
-  orderId = null,
-  guestCount,
-  inputDurationMin = null,
-  checkInAt = null,
-}) {
-  const pool = await getRawPool();
-  const bufferMin = await loadBufferMin(pool);
-  const estimatedDurationMin = (Number(inputDurationMin) > 0)
-    ? Number(inputDurationMin)
-    : getDefaultDurationMin(guestCount);
-
-  const now = checkInAt || new Date();
-  const estimatedReleaseAt = computeEstimatedReleaseAt(now, estimatedDurationMin, bufferMin);
-
-  const req = pool.request();
-  req.input('tableId',             sql.SmallInt,   tableId);
-  req.input('reservationId',       sql.Int,        reservationId);
-  req.input('orderId',             sql.Int,        orderId);
-  req.input('guestCount',          sql.TinyInt,    Math.min(guestCount, 255));
-  req.input('estimatedDurationMin',sql.Int,        estimatedDurationMin);
-  req.input('bufferMin',           sql.Int,        bufferMin);
-  req.input('checkInAt',           sql.DateTime2,  now);
-  req.input('estimatedReleaseAt',  sql.DateTime2,  estimatedReleaseAt);
-
-  const result = await req.query(`
-    DECLARE @SessionOut TABLE (session_id INT);
-    INSERT INTO dbo.TableOccupancySessions
-      (table_id, reservation_id, order_id, guest_count,
-       estimated_duration_min, buffer_min, check_in_at, estimated_release_at)
-    OUTPUT INSERTED.session_id INTO @SessionOut
-    VALUES
-      (@tableId, @reservationId, @orderId, @guestCount,
-       @estimatedDurationMin, @bufferMin, @checkInAt, @estimatedReleaseAt);
-    SELECT TOP 1 session_id FROM @SessionOut;
-  `);
-
-  const sessionId = result.recordset[0]?.session_id;
-  console.log(
-    `[tableReleaseService] (Direct) Opened session #${sessionId} for table ${tableId}: ` +
-    `${estimatedDurationMin}min + ${bufferMin}min buffer = release at ${estimatedReleaseAt.toISOString()}`
   );
 
   return { sessionId, estimatedReleaseAt, estimatedDurationMin, bufferMin };
@@ -235,8 +181,36 @@ export async function closeOccupancySession({
   return { sessionId };
 }
 
-/** Release every table belonging to one reservation.  A merged party must
- * never leave its child table Occupied/Inactive after the common bill is paid. */
+// Serialize settlement of different orders belonging to the same seated party.
+export async function lockPaymentParty(transaction, tableId, reservationId) {
+  if (!tableId && !reservationId) return;
+  const resource = reservationId ? `CHECKOUT:RESERVATION:${reservationId}` : `CHECKOUT:TABLE:${tableId}`;
+  const { recordset: [lock] } = await transaction.request().input("resource", sql.NVarChar(255), resource).query(`
+    DECLARE @result int;
+    EXEC @result=sp_getapplock @Resource=@resource, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=5000;
+    SELECT @result AS result;
+  `);
+  if (lock.result < 0) throw Object.assign(new Error("Checkout is busy. Please retry."), { status: 409 });
+}
+
+export async function countOtherUnpaidBills(transaction, { orderId, tableId, reservationId }) {
+  const { recordset } = await transaction.request()
+    .input("orderId", sql.Int, orderId)
+    .input("tableId", sql.SmallInt, tableId)
+    .input("resId", sql.Int, reservationId)
+    .query(`
+      SELECT COUNT(*) AS remaining FROM dbo.Orders o
+      WHERE (o.reservation_id=@resId OR (o.table_id=@tableId AND o.reservation_id IS NULL))
+        AND (@orderId IS NULL OR o.order_id<>@orderId)
+        AND o.order_status NOT IN (N'Paid',N'Cancelled')
+        AND (o.total_amount>0 OR EXISTS (
+          SELECT 1 FROM dbo.OrderItems i WHERE i.order_id=o.order_id AND i.item_status<>N'Cancelled'
+        ));
+    `);
+  return recordset[0].remaining;
+}
+
+/** Release every table belonging to a fully paid party. */
 export async function releaseTableGroupForPayment({ transaction, tableId, reservationId = null }) {
   const req = new sql.Request(transaction);
   req.input('tableId', sql.SmallInt, tableId);

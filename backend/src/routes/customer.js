@@ -3,7 +3,6 @@ import { buyGiftCard } from "../controllers/giftCardController.js";
 import {
   getActiveSession,
   validateSession,
-  scanStaticQr,
   scanStaticQrCodeUrl,
 } from "../controllers/qrSessionController.js";
 import { resolveUserId, requireUserId } from "../middleware/authMiddleware.js";
@@ -40,13 +39,6 @@ router.get(
  * Public — used when scanning QR / opening menu deep link.
  */
 router.get("/qr-sessions/validate", resolveUserId, validateSession);
-
-/**
- * POST /api/customer/qr-sessions/scan
- * Body: { table_id }
- * Public — used when scanning physical QR code. Generates/returns session.
- */
-router.post("/qr-sessions/scan", scanStaticQr);
 
 /**
  * GET /api/customer/qr-sessions/scan/:qr_code

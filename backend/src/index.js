@@ -8,7 +8,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import "./config.js";
+import { localHostedDatabase } from "./config.js";
 import authRoutes from "./routes/auth.js";
 import profileRoutes from "./routes/profile.js";
 import reservationRoutes from "./routes/reservations.js";
@@ -36,15 +36,23 @@ import reviewRoutes from "./routes/review.routes.js";
 import { initSocket, ensureSocketReady } from "./socket.js";
 import { runReservationReminders } from "./services/reminderService.js";
 import { runAutoSeed } from "./utils/autoSeeder.js";
+import { normalizeOmakaseReservationDurations } from "./utils/omakaseAreaSeeder.js";
 import { sweepNoShows } from "./services/noShowSweeper.js";
 import { runStaleDataCleanup } from "./services/staleDataCleaner.js";
+import { MAINTENANCE_INTERVALS } from "./services/maintenanceJobs.js";
 import { startCronJobs, stopCronJobs } from "./services/cronService.js";
 import { scheduleJob, stopAllJobs } from "./services/jobScheduler.js";
+import { assertEnv } from "./config/env.js";
+import { securityHeaders } from "./middleware/securityHeaders.js";
+import { authRateLimits } from "./middleware/authRateLimits.js";
+import { toErrorResponse } from "./utils/AppError.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(securityHeaders());
 import cronRoutes from './routes/cron.js';
 import {cloudStorage, serveUpload} from './storage.js';
 import {missingCloudSettings} from './cloud-environment.js';
@@ -92,17 +100,19 @@ const allowedOrigins = (process.env.APP_URL || "http://localhost:5173,http://loc
 app.use(cors({
   origin: allowedOrigins,
   credentials: true,
-  allowedHeaders: ["Content-Type", "Authorization", "X-User-Id", "X-Table-Token"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-User-Id", "X-Table-Token", "X-Reservation-Token"],
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 }));
 // Preflight for all routes (Express 5 requires named wildcard)
 app.options("/{*path}", cors({
   origin: allowedOrigins,
   credentials: true,
-  allowedHeaders: ["Content-Type", "Authorization", "X-User-Id", "X-Table-Token"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-User-Id", "X-Table-Token", "X-Reservation-Token"],
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 }));
 app.use(express.json({ limit: "10mb" }));
+// Brute-force protection for sign-in / OTP / account endpoints (needs the parsed body).
+app.use("/api", authRateLimits);
 app.use('/vqr', vietqrRoutes);
 if (!cloudStorage) app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 if (!cloudStorage) app.use("/menu", (req, res, next) => {
@@ -160,10 +170,17 @@ console.log(`  ../../dist: ${dirnameDistUp2}  → ${fs.existsSync(dirnameDistUp2
 
 if (distPath && !cloudStorage) {
   console.log(`[Frontend] Serving static files from: ${distPath}`);
-  app.use(express.static(distPath));
+  // Vite emits content-hashed files under /assets → cache them for a year; index.html must always revalidate.
+  app.use(express.static(distPath, {
+    setHeaders(res, filePath) {
+      if (/[\\/]assets[\\/]/.test(filePath)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      else if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
+    },
+  }));
 
   // SPA catch-all: serve index.html for any non-API route
   app.get(/^\/(?!api).*/, (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(distPath, "index.html"));
   });
 } else if (!cloudStorage) {
@@ -180,13 +197,12 @@ app.use((req, res, next) => {
   next();
 });
 
-// Return malformed JSON as a stable API error instead of Express's HTML error page.
-app.use((error, _req, res, next) => {
-  if (error instanceof SyntaxError && "body" in error) {
-    return res.status(400).json({ success: false, message: "Invalid JSON request body." });
-  }
-  console.error('[API]',error.message);
-  return res.status(500).json({success:false,message:'Internal server error'});
+// Central error handler: malformed JSON -> 400, body-too-large etc. keep their 4xx status,
+// everything else -> 500 without leaking internals.
+app.use((error, _req, res, _next) => {
+  const { status, body } = toErrorResponse(error);
+  if (status >= 500) console.error('[API]', error?.stack || error?.message || error);
+  return res.status(status).json(body);
 });
 
 // 404 fallback for unmatched API routes
@@ -202,27 +218,32 @@ const io = initSocket(server, { allowedOrigins });
 app.set("io", io);
 
 
-const OTP_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
-const REMINDER_INTERVAL_MS = 15 * 60 * 1000; // 15 mins
-const NO_SHOW_INTERVAL_MS = 5 * 60 * 1000; // 5 mins
 
 async function startServer() {
   try {
-    // 1. Initial cleanup and auto-seeding (runs migrations in db.js)
-    await runOtpLifecycleCleanup().catch((err) => {
-      console.warn("OTP lifecycle cleanup:", err.message);
-    });
-    if (process.env.LOCAL_ONLY !== 'true') await runAutoSeed();
-    await runStaleDataCleanup();
-    startCronJobs();
+    assertEnv(); // fail fast on missing JWT secret etc.
 
-    // 2. Schedule interval tasks (non-overlapping, error-contained, unref'd)
-    scheduleJob("otp-cleanup", OTP_CLEANUP_INTERVAL_MS, runOtpLifecycleCleanup);
-    scheduleJob("reservation-reminders", REMINDER_INTERVAL_MS, runReservationReminders);
-    scheduleJob("no-show-sweeper", NO_SHOW_INTERVAL_MS, sweepNoShows);
-    scheduleJob("stale-data-cleanup", 30 * 60 * 1000, runStaleDataCleanup);
+    if (localHostedDatabase) {
+      await pool.query("SELECT TOP (0) user_id FROM dbo.UserAccounts");
+    } else {
+      await runOtpLifecycleCleanup().catch((err) => {
+        console.warn("OTP lifecycle cleanup:", err.message);
+      });
+      if (process.env.LOCAL_ONLY !== 'true') await runAutoSeed();
+      await normalizeOmakaseReservationDurations(pool);
+      const cleanupOptions = {includeLocalDefaults:process.env.LOCAL_ONLY === "true"};
+      await runStaleDataCleanup(cleanupOptions);
+      startCronJobs();
 
-    // 3. Start listening only after DB initialization is complete
+      scheduleJob("otp-cleanup", MAINTENANCE_INTERVALS.otp * 1000, runOtpLifecycleCleanup);
+      scheduleJob("reservation-reminders", MAINTENANCE_INTERVALS.reminders * 1000, runReservationReminders);
+      scheduleJob("no-show-sweeper", MAINTENANCE_INTERVALS.noShows * 1000, sweepNoShows, {runOnStart:true});
+      scheduleJob("stale-data-cleanup", MAINTENANCE_INTERVALS.staleData * 1000, async () => {
+        const result = await runStaleDataCleanup(cleanupOptions);
+        if (result.failed?.length) throw new Error(result.failed.join(", "));
+      });
+    }
+
     let retries = 0;
     const maxRetries = 10;
     const delay = 500;

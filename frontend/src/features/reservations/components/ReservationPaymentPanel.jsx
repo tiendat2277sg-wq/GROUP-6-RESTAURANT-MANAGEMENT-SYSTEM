@@ -1,7 +1,8 @@
 import PayOSCheckoutCard from '@/features/payment/components/PayOSCheckoutCard.jsx';
+import { DEPOSIT_HOLD_MINUTES } from "../../../../../shared/reservationDeposit.js";
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useEffect, useState } from "react";
-import { apiPost, apiPatch, apiGet } from "@/core/api/httpClient";
+import { apiPatch, apiGet } from "@/core/api/httpClient";
 import PaymentConfirmedDialog from '@/features/payment/components/PaymentConfirmedDialog.jsx';
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -11,28 +12,24 @@ function formatVND(amount) {
 
 export default function ReservationPaymentPanel({ reservation, amount, orderCode, onSuccess, onCancel }) {
   const { language, translateLabel } = useLanguage();
-  const [phase, setPhase] = useState("pending"); // pending | processing | success | expired
+  const [phase, setPhase] = useState("pending"); // pending | success | expired
   const [customAlert, setCustomAlert] = useState(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(() => {
-    if (reservation?.createdAt) {
-      const elapsed = Math.floor((Date.now() - reservation.createdAt) / 1000);
-      const remaining = 15 * 60 - elapsed;
-      return remaining > 0 ? remaining : 0;
-    }
-    return 15 * 60;
-  });
-  const [appliedDiscount] = useState(0);
+  const [deadline] = useState(() => reservation?.payment_hold_expires_at ??
+    (reservation?.createdAt ?? Date.now()) + DEPOSIT_HOLD_MINUTES * 60_000);
+  const [secondsLeft, setSecondsLeft] = useState(() => Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
   const [paymentQuote, setPaymentQuote] = useState(null);
+  const [paymentAttempt, setPaymentAttempt] = useState(null);
 
 
   useEffect(() => {
     if (!reservation?.reservation_id || !orderCode) return;
     const params = new URLSearchParams({ order_code: orderCode });
-    apiGet(`/payments/reservations/${reservation.reservation_id}/payment-quote?${params}`)
+    const headers = reservation.payos_access_token ? { 'X-Reservation-Token': reservation.payos_access_token } : {};
+    apiGet(`/payments/reservations/${reservation.reservation_id}/payment-quote?${params}`, { headers })
       .then((result) => setPaymentQuote(result?.quote || null))
       .catch(() => setPaymentQuote(null)); // The creation response remains a safe fallback.
-  }, [reservation?.reservation_id, orderCode]);
+  }, [reservation?.reservation_id, reservation?.payos_access_token, orderCode]);
 
 
 
@@ -46,9 +43,9 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
       localStorage.removeItem("phurai_pending_reservation");
       return;
     }
-    const timerId = setInterval(() => setSecondsLeft(prev => prev - 1), 1000);
+    const timerId = setInterval(() => setSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))), 1000);
     return () => clearInterval(timerId);
-  }, [phase, secondsLeft, reservation?.reservation_id]);
+  }, [phase, secondsLeft, deadline]);
 
   const reservationId = reservation?.reservation_id;
   useEffect(() => {
@@ -57,7 +54,8 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
     let timer;
     async function check() {
       try {
-        const res = await apiGet('/payments/reservations/' + reservationId + '/status');
+        const headers = reservation?.payos_access_token ? { 'X-Reservation-Token': reservation.payos_access_token } : {};
+        const res = await apiGet('/payments/reservations/' + reservationId + '/status', { headers });
         if (!active) return;
         if (res?.data?.depositPaid) {
           setPhase('success');
@@ -72,28 +70,25 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
     }
     check();
     return () => { active = false; clearTimeout(timer); };
-  }, [reservationId, phase]);
-
-  const handleIHavePaid = async () => {
-    setPhase('processing');
-    try {
-      await apiPost('/payments/verify-deposit/' + reservationId, {});
-      const res = await apiGet('/payments/reservations/' + reservationId + '/status');
-      if (res?.data?.depositPaid) {
-        setPhase('success');
-        return;
-      }
-    } catch { /* Polling continues when verification is unavailable. */ }
-    setPhase(current => current === 'success' ? current : 'pending');
-    setCustomAlert(language === 'vi' ? 'Chưa ghi nhận thanh toán.' : 'Payment not yet confirmed.');
-  };
+  }, [reservationId, reservation?.payos_access_token, phase]);
 
   const handleCancel = () => {
     setShowCancelConfirm(true);
   };
 
-  const handleConfirmCancel = () => {
-    // Clear ALL reservation-related localStorage
+  const handleConfirmCancel = async () => {
+    if (phase === 'pending') {
+      try {
+        await apiPatch('/reservations/' + reservationId + '/abort-payment', {
+          accessToken: reservation?.payos_access_token,
+        });
+      } catch {
+        setShowCancelConfirm(false);
+        setCustomAlert(language === 'vi' ? 'Chưa thể hủy giữ chỗ. Vui lòng kiểm tra trạng thái hoặc thử lại.' : 'Could not cancel the hold. Check its status or try again.');
+        return;
+      }
+    }
+    // Clear the saved draft after cancelling the hold.
     [
       'phurai_pending_reservation',
       'phurai_reservation_form',
@@ -105,13 +100,6 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
       'phurai_applied_promo_discount',
     ].forEach((key) => localStorage.removeItem(key));
 
-    // Call API to cancel if still pending
-    if (phase === 'pending') {
-      const token = localStorage.getItem('phurai_token') || localStorage.getItem('token') || localStorage.getItem('authToken');
-      if (token) {
-        apiPatch(`/reservations/${reservation.reservation_id}/cancel`, { cancel_reason: 'Payment Cancelled by User' }).catch(console.error);
-      }
-    }
     onCancel();
   };
 
@@ -120,7 +108,8 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
     return 6000;
   });
 
-  const displayAmount = Math.max(0, Number(paymentQuote?.amount_due ?? baseAmount) - appliedDiscount);
+  const displayAmount = Math.max(0, Number(paymentQuote?.amount_due ?? baseAmount));
+  const remainingFood = Number(paymentQuote?.remaining_after_deposit ?? reservation?.final_total ?? 0);
 
 
   if (phase === 'success') {
@@ -170,7 +159,8 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
               {/* LEFT: QR code & Timer */}
               <div className="w-full md:w-1/2 flex flex-col items-center justify-center">
                 <div className="bg-white p-3 rounded-[20px] shadow-2xl border border-white/10 w-full mx-auto overflow-hidden mb-4 flex items-center justify-center">
-                  <PayOSCheckoutCard kind="reservation" targetId={reservationId} accessToken={reservation?.payos_access_token} amount={displayAmount} onSuccess={() => setPhase('success')} />
+                  <PayOSCheckoutCard kind="reservation" targetId={reservationId} accessToken={reservation?.payos_access_token} amount={displayAmount}
+                    initialPayment={paymentAttempt} onCreated={setPaymentAttempt} onSuccess={() => setPhase('success')} />
                 </div>
 
                 {/* Timer moved under QR */}
@@ -222,9 +212,10 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
                   <div className="space-y-1.5 pt-2 pb-2 border-b border-white/5 text-xs">
                     {(() => {
                       const preorderList = reservation?.preorderItems || reservation?.preorder_items || [];
-                      const subTotal = preorderList.reduce((sum, item) => sum + (Number(item.price || item.unit_price || 0) * Number(item.quantity || 1)), 0);
-                      const totalBillVal = (reservation?.final_total || 0) + baseAmount;
-                      const bookingFeeVal = Math.max(0, totalBillVal - subTotal);
+                      const subTotal = Number(reservation?.items_total ?? preorderList.reduce((sum, item) => sum + (Number(item.price || item.unit_price || 0) * Number(item.quantity || 1)), 0));
+                      const discount = Number(reservation?.discount_amount ?? 0);
+                      const totalBillVal = remainingFood + displayAmount;
+                      const bookingFeeVal = Math.max(0, totalBillVal - Math.max(0, subTotal - discount));
 
                       return (
                         <>
@@ -232,6 +223,12 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
                             <div className="flex justify-between items-center">
                               <span className="text-white/50">{translateLabel("Preorder Subtotal")}</span>
                               <span className="font-medium text-white">{formatVND(subTotal)}</span>
+                            </div>
+                          )}
+                          {discount > 0 && (
+                            <div className="flex justify-between items-center">
+                              <span className="text-white/50">{language === 'vi' ? 'Giảm giá món đặt trước' : 'Preorder discount'}</span>
+                              <span className="font-medium text-white">−{formatVND(discount)}</span>
                             </div>
                           )}
                           <div className="flex justify-between items-center">
@@ -249,27 +246,21 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
 
                   {/* Remaining Balance (Pay Later 70%) */}
                   <div className="flex justify-between items-center py-2 border-b border-white/5 text-xs">
-                    <span className="text-white/50 font-medium">{translateLabel("Remaining Balance (Pay Later 70%)")}</span>
+                    <span className="text-white/50 font-medium">{language === "vi" ? "Tiền món còn lại" : "Remaining food balance"}</span>
                     <span className="font-semibold text-white text-base">
-                      {formatVND(reservation?.final_total !== undefined ? reservation.final_total : (((reservation?.final_total || 0) + baseAmount) * 0.70))}
+                      {formatVND(remainingFood)}
                     </span>
                   </div>
 
                   {/* To Pay Now (Deposit 30%) */}
                   <div className="flex justify-between items-center pt-3">
-                    <span className="text-white font-bold text-sm">{translateLabel("To Pay Now (Deposit 30%)")}</span>
+                    <span className="text-white font-bold text-sm">{language === "vi" ? "Số tiền cọc cần trả" : "Deposit due now"}</span>
                     <span className="font-bold text-[#ffd064] text-xl">{formatVND(displayAmount)}</span>
                   </div>
                 </div>
 
                 {/* Action buttons */}
                 <div className="flex gap-3 mb-2.5">
-                  <button onClick={handleIHavePaid} className="pay-btn-check">
-                    <svg style={{ width: 16, height: 16, flexShrink: 0 }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9l2 2 4-4" />
-                    </svg>
-                    {translateLabel("Check transaction")}
-                  </button>
                   <button onClick={handleCancel} className="pay-btn-cancel">
                     <svg style={{ width: 16, height: 16, flexShrink: 0 }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -286,23 +277,6 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
           </motion.div>
         )}
 
-        {phase === "processing" && (
-          <motion.div
-            key="processing"
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            className="w-full flex flex-col items-center justify-center py-8 text-center"
-          >
-            <div className="w-16 h-16 border-4 border-white/10 border-t-[#ffd064] rounded-full animate-spin mb-8 shadow-sm"></div>
-            <h3 className="text-2xl font-bold text-white mb-6">{translateLabel("Verifying Payment")}</h3>
-            
-            <p className="text-white/50 text-sm mt-2">{translateLabel("Please wait while we verify your payment...")}</p>
-
-          </motion.div>
-        )}
-
-
         {phase === "expired" && (
           <motion.div
             key="expired"
@@ -315,10 +289,12 @@ export default function ReservationPaymentPanel({ reservation, amount, orderCode
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </div>
-            <h3 className="text-2xl font-bold text-red-400 mb-2">{translateLabel("Payment Failed")}</h3>
+            <h3 className="text-2xl font-bold text-red-400 mb-2">{language === 'vi' ? 'Đã hết thời gian giữ bàn' : 'Table hold expired'}</h3>
             <p className="text-white/60 mb-8">
               {translateLabel("Expired. The system has automatically released your table.")}
             </p>
+            {paymentAttempt && <PayOSCheckoutCard kind="reservation" targetId={reservationId} accessToken={reservation?.payos_access_token}
+              amount={displayAmount} initialPayment={paymentAttempt} expired onSuccess={() => setPhase('success')} />}
             <button
               onClick={handleCancel}
               className="rd-btn-outline py-3 px-8 text-white font-medium"

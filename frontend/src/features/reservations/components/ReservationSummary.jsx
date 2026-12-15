@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import PreorderDashboardModal from "./PreorderDashboardModal.jsx";
 import { formatVND } from "@/core/utils/formatCurrency.js";
 import { apiPost } from "@/core/api/httpClient";
+import { getAreaDeposit } from "../../../../../shared/reservationDeposit.js";
 function formatDate(dateStr) {
   if (!dateStr) return "—";
   const d = new Date(`${dateStr}T00:00:00`);
@@ -39,15 +40,6 @@ function getAreaFromTable(tableLabel) {
   }
 }
 
-function getTableAreaSurcharge(areaName, capacity) {
-  const rates = {
-    'Premium Area': { 2: 30000, 4: 50000, 6: 80000, 8: 120000 },
-    'Private Room': { 2: 50000, 4: 100000, 6: 150000, 8: 200000 },
-    'VIP Lounge': { 2: 50000, 4: 100000, 6: 150000, 8: 200000 },
-  };
-  const tier = Number(capacity) >= 8 ? 8 : Number(capacity) >= 6 ? 6 : Number(capacity) >= 4 ? 4 : 2;
-  return rates[String(areaName || '').trim()]?.[tier] || 0;
-}
 
 /**
  * Final review of the booking before the guest confirms.
@@ -56,7 +48,6 @@ function ReservationSummary({
   form,
   setField,
   selectedTables,
-  tableAssignmentInfo,
   error,
   submitting,
   canSubmit,
@@ -71,12 +62,12 @@ function ReservationSummary({
   promoDiscount,
   setPromoDiscount,
   currentUser,
+  isAuthenticated,
 }) {
   const { translateLabel } = useLanguage();
   const [showPreorder, setShowPreorder] = useState(false);
   const [voucherInput, setVoucherInput] = useState("");
   const [promoError, setPromoError] = useState("");
-
   // Clear promo code if preorderTotal becomes 0
   useEffect(() => {
     if (preorderTotal === 0 && promoCode) {
@@ -87,7 +78,7 @@ function ReservationSummary({
 
   // Automatically revalidate/update discount when preorder food total changes
   useEffect(() => {
-    if (!promoCode || preorderTotal === 0) return;
+    if (!isAuthenticated || !promoCode || preorderTotal === 0) return;
 
     const reapplyVoucher = async () => {
       try {
@@ -112,10 +103,10 @@ function ReservationSummary({
     };
 
     reapplyVoucher();
-  }, [preorderTotal, promoCode, setPromoCode, setPromoDiscount]);
+  }, [isAuthenticated, preorderTotal, promoCode, setPromoCode, setPromoDiscount]);
 
   const applyVoucherByCode = async (code) => {
-    if (!code || preorderTotal === 0) return;
+    if (!isAuthenticated || !code || preorderTotal === 0) return;
     setPromoError("");
     try {
       const res = await apiPost("/promotions/apply", {
@@ -145,7 +136,7 @@ function ReservationSummary({
   };
 
   const totalCapacity = selectedTables.reduce((sum, t) => sum + Number(t.capacity), 0);
-  const totalAreaSurcharge = selectedTables.reduce((sum, table) => sum + getTableAreaSurcharge(table.area_name, table.capacity), 0);
+  const tableDeposit = selectedTables.reduce((sum, table) => sum + getAreaDeposit(table.area_name), 0);
   const tableLabels = selectedTables.length > 0
     ? selectedTables.map((t) => t.display_label || t.table_number).join(", ")
     : "Not selected";
@@ -153,8 +144,6 @@ function ReservationSummary({
   const areaLabels = selectedTables.length > 0
     ? Array.from(new Set(selectedTables.map((t) => t.area_name || getAreaFromTable(t.display_label || t.table_number)))).join(", ")
     : "—";
-  const isPreferredAssignment =
-    String(tableAssignmentInfo?.status || "").toLowerCase() === "preferred";
 
   // Omakase counters: fixed 2h30 seating, no custom duration.
   const omakaseSeating = selectedTables.length > 0 && selectedTables.every((t) => /omakase/i.test(String(t.area_name || "")));
@@ -166,11 +155,15 @@ function ReservationSummary({
   })();
 
   let holdExpiresAt = "—";
+  let tableHeldUntil = "—";
   if (form.date && form.time) {
     const [y, m, d] = form.date.split("-").map(Number);
     const [hh, mm] = form.time.split(":").map(Number);
     const expireDate = new Date(y, m - 1, d, hh, mm + form.holdDurationMinutes);
     holdExpiresAt = formatTime(`${expireDate.getHours()}:${expireDate.getMinutes()}`);
+    // Table is only held 15 minutes after the reserved time; no-show => auto-cancelled.
+    const heldDate = new Date(y, m - 1, d, hh, mm + 15);
+    tableHeldUntil = formatTime(`${heldDate.getHours()}:${heldDate.getMinutes()}`);
   }
 
   const showVatWarning =
@@ -241,13 +234,17 @@ function ReservationSummary({
                 <span className="rzv-summary__label">{translateLabel("Dining Purpose")}</span>
                 <span className="rzv-summary__value">{form.diningPurpose || "—"}</span>
               </div>
-              <div className="rzv-summary__row">
-                <span className="rzv-summary__label">{translateLabel("Hold Duration")}</span>
+              {!omakaseSeating && <div className="rzv-summary__row">
+                <span className="rzv-summary__label">{translateLabel("Dining duration")}</span>
                 <span className="rzv-summary__value">{form.holdDurationMinutes} {translateLabel("minutes")}</span>
-              </div>
-              <div className="rzv-summary__row">
-                <span className="rzv-summary__label">{translateLabel("Hold expires at")}</span>
+              </div>}
+              {!omakaseSeating && <div className="rzv-summary__row">
+                <span className="rzv-summary__label">{translateLabel("Expected end")}</span>
                 <span className="rzv-summary__value">{holdExpiresAt}</span>
+              </div>}
+              <div className="rzv-summary__row">
+                <span className="rzv-summary__label">{translateLabel("Table held until")}</span>
+                <span className="rzv-summary__value">{tableHeldUntil} {translateLabel("(15 minutes after reserved time; cancelled automatically if you do not arrive)")}</span>
               </div>
               <div className="rzv-summary__row">
                 <span className="rzv-summary__label">{translateLabel("Area")}</span>
@@ -266,25 +263,19 @@ function ReservationSummary({
                     marginTop: "10px",
                     padding: "10px 12px",
                     borderRadius: "0.75rem",
-                    border: isPreferredAssignment
-                      ? "1px solid rgba(250, 204, 21, 0.32)"
-                      : "1px solid rgba(16, 185, 129, 0.28)",
-                    background: isPreferredAssignment
-                      ? "rgba(250, 204, 21, 0.09)"
-                      : "rgba(16, 185, 129, 0.08)",
+                    border: "1px solid rgba(16, 185, 129, 0.28)",
+                    background: "rgba(16, 185, 129, 0.08)",
                     color: "rgba(255, 255, 255, 0.78)",
                     fontSize: "0.82rem",
                     lineHeight: 1.45,
                   }}
                 >
                   <strong style={{ color: "#fff" }}>
-                    {translateLabel(isPreferredAssignment ? "Preferred table" : "Confirmed table")}
+                    {translateLabel("Selected tables")}
                   </strong>
                   <span>
                     {" · "}
-                    {translateLabel(isPreferredAssignment
-                      ? `Your selected table is recorded as a preference. Staff confirms the final table within ${tableAssignmentInfo?.confirmedWindowHours || 3} hours of arrival.`
-                      : "This table is inside the near-term booking window and is confirmed for your arrival.")}
+                    {translateLabel("Pay the deposit within 15 minutes to confirm the selected tables.")}
                   </span>
                 </div>
               ) : null}
@@ -358,7 +349,11 @@ function ReservationSummary({
 
             {/* Promo Section */}
             <div style={{ marginBottom: "0.5rem" }}>
-              {preorderTotal === 0 ? (
+              {!isAuthenticated ? (
+                <div style={{ background: "rgba(255, 255, 255, 0.02)", border: "1px dashed rgba(255, 255, 255, 0.2)", borderRadius: "0.75rem", padding: "1rem", textAlign: "center", color: "rgba(255, 255, 255, 0.7)", fontSize: "0.9rem" }}>
+                  {translateLabel("Please sign in to use a voucher.")}
+                </div>
+              ) : preorderTotal === 0 ? (
                 <div style={{ background: "rgba(255, 255, 255, 0.02)", border: "1px dashed rgba(255, 255, 255, 0.2)", borderRadius: "0.75rem", padding: "1rem", textAlign: "center", color: "rgba(255, 255, 255, 0.5)", fontSize: "0.9rem" }}>
                   {translateLabel("Pre-order food items to unlock voucher promotions.")}
                 </div>
@@ -424,21 +419,18 @@ function ReservationSummary({
             <h3 style={{ fontSize: "1.05rem", fontWeight: 600, color: "#ffffff", marginBottom: "0.75rem" }}>{translateLabel("Payment Details")}</h3>
             
             <div className="rzv-summary__row">
-              <span className="rzv-summary__label">{translateLabel("Base Table Deposit (")}{selectedTables.length} {translateLabel("table")}{selectedTables.length !== 1 ? 's' : ''})</span>
-              <span className="rzv-summary__value">{formatVND(20000 * selectedTables.length)}</span>
+              <span className="rzv-summary__label">
+                {omakaseSeating
+                  ? `${translateLabel("Omakase seat deposit")} (${selectedTables.length} ${translateLabel(selectedTables.length === 1 ? "seat" : "seats")})`
+                  : `${translateLabel("Base Table Deposit (")}${selectedTables.length} ${translateLabel("table")}${selectedTables.length !== 1 ? "s" : ""})`}
+              </span>
+              <span className="rzv-summary__value">{formatVND(tableDeposit)}</span>
             </div>
 
             {preorderTotal > 0 && (
               <div className="rzv-summary__row">
                 <span className="rzv-summary__label">{translateLabel("Pre-order Food Total")}</span>
                 <span className="rzv-summary__value">{formatVND(preorderTotal)}</span>
-              </div>
-            )}
-
-            {totalAreaSurcharge > 0 && (
-              <div className="rzv-summary__row">
-                <span className="rzv-summary__label">{translateLabel("Area surcharge (")}{selectedTables.length} {translateLabel("table")}{selectedTables.length !== 1 ? 's' : ''})</span>
-                <span className="rzv-summary__value">{formatVND(totalAreaSurcharge)}</span>
               </div>
             )}
 
@@ -452,9 +444,9 @@ function ReservationSummary({
             {(() => {
               const discountAmt = promoDiscount ? Number(promoDiscount.discount_amount) : 0;
               const foodTotal = Math.max(0, preorderTotal - discountAmt);
-              const baseTableFee = 20000 * selectedTables.length;
-              const netTotal = baseTableFee + totalAreaSurcharge + foodTotal;
-              const depositRequired = Math.round(netTotal * 0.3);
+              const netTotal = tableDeposit + foodTotal;
+              // Table fee (+ area surcharge) is paid in full upfront; 30% applies to pre-ordered food only.
+              const depositRequired = tableDeposit + Math.round(foodTotal * 0.3);
               const remainingBalance = netTotal - depositRequired;
 
               return (
@@ -467,18 +459,18 @@ function ReservationSummary({
                   <div style={{ marginTop: "0.75rem", background: "rgba(255, 255, 255, 0.04)", padding: "1rem", borderRadius: "0.75rem", border: "1px solid rgba(255, 255, 255, 0.08)" }}>
                     <div className="rzv-summary__row" style={{ padding: "2px 0", fontWeight: 700, color: "var(--rzv-gold)" }}>
                       <span className="rzv-summary__label" style={{ fontSize: "0.95rem" }}>
-                        {translateLabel("Required Deposit (30%)")}
+                        {translateLabel("Required Deposit")}
                       </span>
                       <span className="rzv-summary__value" style={{ fontSize: "1.1rem" }}>{formatVND(depositRequired)}</span>
                     </div>
                     <div className="rzv-summary__row" style={{ padding: "2px 0", color: "rgba(255, 255, 255, 0.5)", fontSize: "0.9rem" }}>
                       <span className="rzv-summary__label">
-                        {translateLabel("Remaining Balance (70%)")}
+                        {translateLabel("Remaining Balance (70% of food)")}
                       </span>
                       <span className="rzv-summary__value" style={{ fontWeight: 600 }}>{formatVND(remainingBalance)}</span>
                     </div>
                     <p style={{ margin: "6px 0 0 0", fontSize: "11px", color: "rgba(255, 255, 255, 0.4)", fontStyle: "italic", lineHeight: "1.4" }}>
-                      {translateLabel("* The required deposit (30%) secures your table and pre-ordered items. The remaining balance (70%) is paid during checkout.")}
+                      {translateLabel("* The deposit covers the full table fee plus 30% of pre-ordered food. The remaining 70% of food is paid during checkout.")}
                     </p>
                   </div>
                 </>
@@ -512,7 +504,7 @@ function ReservationSummary({
               disabled={!canSubmit || submitting}
               style={{ flex: 2, margin: 0, padding: "12px", borderRadius: "0.75rem" }}
             >
-              {translateLabel(submitting ? "PROCESSING..." : "CONFIRM RESERVATION")}
+              {translateLabel(submitting ? "PROCESSING..." : "Continue to deposit payment")}
             </button>
           </div>
         </div>

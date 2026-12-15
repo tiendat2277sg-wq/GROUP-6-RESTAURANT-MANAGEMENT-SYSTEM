@@ -1,3 +1,4 @@
+import { consumePromoCode } from '../services/reservationPromoQuota.js';
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
 import db, { getRawPool } from '../db.js';
 import {getServiceChargePercent, computeBillTotals} from '../services/billTotals.js';
@@ -202,11 +203,13 @@ async function checkoutQrDineInOrder(req, res) {
                 .input('notes', sql.NVarChar(500), item.notes)
                 .input('tableNumber', sql.NVarChar(255), String(targetTableNumber || targetTableId))
                 .query(`
+                    DECLARE @insertedItems TABLE (order_item_id int);
                     INSERT INTO dbo.OrderItems
                         (order_id, dish_id, quantity, unit_price, notes, snapshot_table_name, item_status)
-                    OUTPUT INSERTED.order_item_id
+                    OUTPUT INSERTED.order_item_id INTO @insertedItems
                     VALUES
-                        (@orderId, @dishId, @quantity, @unitPrice, @notes, @tableNumber, N'Pending')
+                        (@orderId, @dishId, @quantity, @unitPrice, @notes, @tableNumber, N'Pending');
+                    SELECT order_item_id FROM @insertedItems;
                 `);
 
             const orderItemId = itemResult.recordset[0]?.order_item_id;
@@ -490,9 +493,11 @@ export const checkoutOrder = async (req, res) => {
                 .input('notes', sql.NVarChar(500), vItem.notes)
                 .input('tableNumber', sql.NVarChar(255), tableNumber)
                 .query(`
+                    DECLARE @insertedItems TABLE (order_item_id int);
                     INSERT INTO dbo.OrderItems (order_id, dish_id, quantity, unit_price, notes, snapshot_table_name, item_status)
-                    OUTPUT INSERTED.order_item_id
-                    VALUES (@orderId, @dishId, @quantity, @unitPrice, @notes, @tableNumber, N'Pending')
+                    OUTPUT INSERTED.order_item_id INTO @insertedItems
+                    VALUES (@orderId, @dishId, @quantity, @unitPrice, @notes, @tableNumber, N'Pending');
+                    SELECT order_item_id FROM @insertedItems;
                 `);
 
             const orderItemId = itemResult.recordset[0].order_item_id;
@@ -661,10 +666,10 @@ export const applyPromoCode = async (req, res) => {
         const serviceCharge = Number(order.service_charge) || 0;
         const newTotalAmount = subtotal - discount + serviceCharge;
 
-        // Step 3: Increment times_used on PromoCodes
-        await transaction.request()
-            .input('promoCodeId', sql.Int, promo.promo_code_id)
-            .query(`UPDATE dbo.PromoCodes SET times_used = times_used + 1, updated_at = SYSDATETIME() WHERE promo_code_id = @promoCodeId`);
+        if (!await consumePromoCode(transaction, promo.promo_code_id)) {
+            await transaction.rollback();
+            return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+        }
 
         // Step 4: Update Order
         await transaction.request()

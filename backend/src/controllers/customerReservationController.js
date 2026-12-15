@@ -1,19 +1,25 @@
+import { canHoldPromoCode } from '../services/reservationPromoQuota.js';
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
+import { calculateReservationDeposit } from '../../../shared/reservationDeposit.js';
+import { canAccessReservationPayment } from '../utils/reservationPaymentAccess.js';
+import { releaseUnpaidReservationVouchersSql } from '../services/reservationVoucherRelease.js';
 import { ensurePayosSchema,issueReservationPayosToken } from '../services/payos.js';
 import { getRawPool } from "../db.js";
 import sql from '../sql-driver.js';
-import { RESERVATION_STATUS } from '../constants/reservationStatus.js';
+import { DEPOSIT_HOLD_EXPIRED_SQL, DEPOSIT_HOLD_MINUTES, RESERVATION_STATUS } from '../constants/reservationStatus.js';
 import { getIO } from "../socket.js";
 import { notifyStaffNewCustomerAction } from "../services/notificationService.js";
 import {
   appendPreferredTableTags,
-  getAssignmentMode,
   TABLE_ASSIGNMENT_STATUS,
 } from "../utils/tableAssignmentPolicy.js";
-import { getAreaSurcharge } from "../utils/areaDepositConfig.js";
+import { getAreaDeposit, getAreaSurcharge } from "../utils/areaDepositConfig.js";
 import { assertItemsAllowedForTables, sendPolicyError } from "../utils/areaDishPolicy.js";
 
 import { checkTableCount } from "../utils/tableBookingRules.js";
+import { checkBookingRules } from "../utils/bookingRules.js";
+import { canHoldReservationTables } from "../utils/reservationTableLock.js";
+import { sqlLocalDateTime } from "../utils/sqlLocalDateTime.js";
 
 export const createPreSaveReservation = async (req, res) => {
   try {
@@ -43,7 +49,7 @@ export const createPreSaveReservation = async (req, res) => {
     const normalizedTableIds = [...new Set(
       (Array.isArray(table_ids) ? table_ids : [])
         .map((id) => Number(id))
-        .filter((id) => Number.isFinite(id) && id > 0)
+        .filter((id) => Number.isSafeInteger(id) && id > 0 && id <= 32767)
     )];
 
     if (!normalizedTableIds.length) {
@@ -71,6 +77,24 @@ export const createPreSaveReservation = async (req, res) => {
     const requestedSlotEnd = reservation_end_at
       ? new Date(reservation_end_at)
       : new Date(requestedSlotStart.getTime() + (Number(durationMinutes) || 120) * 60 * 1000);
+    let tableBufferMinutes;
+    {
+      const settingRows = await pool.request().query(
+        `SELECT setting_key, setting_value FROM dbo.RestaurantSettings WHERE setting_key IN (N'max_guests', N'closed_days', N'table_hold_min')`
+      );
+      const settingMap = Object.fromEntries(settingRows.recordset.map((r) => [r.setting_key, r.setting_value]));
+      tableBufferMinutes = Number(settingMap.table_hold_min) || 15;
+      const ruleError = checkBookingRules({
+        slotStart: requestedSlotStart,
+        slotEnd: requestedSlotEnd,
+        guestCount: guest_count,
+        settings: {
+          max_guests: settingMap.max_guests,
+          closed_days: settingMap.closed_days,
+        },
+      });
+      if (ruleError) return res.status(400).json({ success: false, message: ruleError });
+    }
     if (selectedTables.length !== normalizedTableIds.length) {
       return res.status(400).json({
         success: false, message: "One or more selected tables were not found.",
@@ -111,14 +135,15 @@ export const createPreSaveReservation = async (req, res) => {
       // inside the transaction path, not merely the UI availability snapshot.
       const unavailable = await pool.request()
         .input('areaId', sql.SmallInt, areaId)
-        .input('slotStart', sql.DateTime2, requestedSlotStart)
-        .input('slotEnd', sql.DateTime2, requestedSlotEnd)
+        .input('slotStart', sql.VarChar(19), sqlLocalDateTime(requestedSlotStart))
+        .input('slotEnd', sql.VarChar(19), sqlLocalDateTime(requestedSlotEnd))
         .query(`
           SELECT DISTINCT t.table_number
           FROM dbo.RestaurantTables t
           LEFT JOIN dbo.ReservationTables rt ON rt.table_id = t.table_id
           LEFT JOIN dbo.Reservations r ON r.reservation_id = rt.reservation_id
             AND r.reservation_status IN (N'Pending Request', N'Awaiting Deposit', N'Await Check-in', N'Dining', N'Pending Payment')
+            AND NOT (${DEPOSIT_HOLD_EXPIRED_SQL})
             AND r.reservation_start_at < @slotEnd AND r.reservation_end_at > @slotStart
           WHERE t.area_id = @areaId
             AND t.table_status IN (N'Occupied', N'Cleaning')
@@ -133,8 +158,7 @@ export const createPreSaveReservation = async (req, res) => {
       }
     }
 
-    const tableAssignmentStatus = getAssignmentMode(reservation_start_at);
-    const isConfirmedAssignment = tableAssignmentStatus === TABLE_ASSIGNMENT_STATUS.CONFIRMED;
+    const tableAssignmentStatus = TABLE_ASSIGNMENT_STATUS.CONFIRMED;
     const areaSurchargeInfo = selectedTables.reduce((total, table) => {
       const surcharge = getAreaSurcharge(table.area_name, table.capacity);
       return { surcharge: total.surcharge + surcharge.surcharge, isLuxury: total.isLuxury || surcharge.isLuxury, description: surcharge.description || total.description };
@@ -213,7 +237,7 @@ export const createPreSaveReservation = async (req, res) => {
     if (promo_code) {
        const { checkPromoCodeValidity } = await import("./promoCodesController.js");
        // Validate against items_total (the preorder items total only)
-       const result = await checkPromoCodeValidity(promo_code, items_total);
+       const result = await checkPromoCodeValidity(promo_code, items_total, 'Reservation');
        
        if (!result.isValid) {
          return res.status(400).json({ success: false, message: result.message });
@@ -224,13 +248,14 @@ export const createPreSaveReservation = async (req, res) => {
 
     // 3. Deposit Amount & Final Total Calculation (30% deposit, 70% remaining)
     // net_total includes base deposit (20,000) + area deposit surcharge + preorders minus promo discount
-    const net_total = BASE_TABLE_DEPOSIT + areaSurchargeInfo.surcharge + Math.max(0, items_total - discount_amount);
-    const deposit_amount = Math.round(net_total * 0.3);
-    final_total = net_total - deposit_amount;
+    // Table fee (base + area surcharge) is paid 100% upfront; the 30% rule applies to pre-ordered food only.
+    const tableDeposit = BASE_TABLE_DEPOSIT + areaSurchargeInfo.surcharge;
+    const { depositAmount: deposit_amount, remainingFood, foodNet } =
+      calculateReservationDeposit(tableDeposit, items_total, discount_amount);
+    const net_total = tableDeposit + foodNet;
+    final_total = remainingFood;
 
     console.log(`[AUTOMATION CHECK] Preorder: ${items_total} | Discount: ${discount_amount} | Net Total: ${net_total} | QR Target (30%): ${deposit_amount} | Remaining (70%): ${final_total}`);
-    // 4. Generate Order Code (e.g. FUKU123456)
-    const order_code = `FUKU${Math.floor(100000 + Math.random() * 900000)}`;
 
     // Calculate end time based on party size default if not provided
     let computed_end_at = reservation_end_at;
@@ -268,14 +293,35 @@ export const createPreSaveReservation = async (req, res) => {
     await transaction.begin();
 
     try {
+      const canHoldTables = await canHoldReservationTables(
+        transaction,
+        normalizedTableIds,
+        requestedSlotStart,
+        new Date(computed_end_at),
+        tableBufferMinutes,
+      );
+      if (!canHoldTables) {
+        await transaction.rollback();
+        return res.status(409).json({
+          success: false,
+          code: "SLOT_CONFLICT",
+          message: "One or more selected tables are no longer available for this time. Please choose another table or time.",
+        });
+      }
+
+      if (promo_code && !await canHoldPromoCode(transaction, promo_code)) {
+        await transaction.rollback();
+        return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+      }
+
+      const paymentHoldExpiresAt = Date.now() + DEPOSIT_HOLD_MINUTES * 60_000;
       const insertResult = await transaction.request()
-        .input('order_code', sql.VarChar(50), order_code)
         .input('customer_id', sql.Int, resolvedCustomerId || null)
         .input('contact_name', sql.NVarChar(100), contact_name || null)
         .input('contact_phone', sql.NVarChar(20), contact_phone || null)
         .input('contact_email', sql.NVarChar(100), contact_email || null)
-        .input('reservation_start_at', sql.DateTime2, reservation_start_at)
-        .input('reservation_end_at', sql.DateTime2, computed_end_at)
+        .input('reservation_start_at', sql.VarChar(19), sqlLocalDateTime(requestedSlotStart))
+        .input('reservation_end_at', sql.VarChar(19), sqlLocalDateTime(new Date(computed_end_at)))
         .input('guest_count', sql.TinyInt, guest_count)
         .input('preferred_area_id', sql.SmallInt, selectedTable.area_id || null)
         .input('special_request', sql.NVarChar(1000), finalSpecialRequest)
@@ -287,7 +333,7 @@ export const createPreSaveReservation = async (req, res) => {
         .input('reservation_source', sql.NVarChar(20), 'Online')
         .query(`
           INSERT INTO dbo.Reservations (
-            order_code, customer_id, contact_name, contact_phone, contact_email,
+            customer_id, contact_name, contact_phone, contact_email,
             reservation_start_at, reservation_end_at, guest_count, preferred_area_id, special_request, dining_purpose,
             deposit_amount, final_total, applied_promo_code,
             reservation_status, reservation_source, created_at, updated_at,
@@ -295,7 +341,7 @@ export const createPreSaveReservation = async (req, res) => {
           )
           OUTPUT inserted.reservation_id
           VALUES (
-            @order_code, @customer_id, @contact_name, @contact_phone, @contact_email,
+            @customer_id, @contact_name, @contact_phone, @contact_email,
             @reservation_start_at, @reservation_end_at, @guest_count, @preferred_area_id, @special_request, @dining_purpose,
             @deposit_amount, @final_total, @applied_promo_code,
             @reservation_status, @reservation_source, SYSDATETIME(), SYSDATETIME(),
@@ -304,15 +350,14 @@ export const createPreSaveReservation = async (req, res) => {
         `);
 
       const reservation_id = insertResult.recordset[0].reservation_id;
+      // Ten digits leave the historical six-digit FUKU codes intact.
+      const order_code = 'FUKU' + String(reservation_id).padStart(10, '0');
+      await transaction.request().input('id', sql.Int, reservation_id).input('code', sql.VarChar(50), order_code)
+        .query('UPDATE dbo.Reservations SET order_code=@code WHERE reservation_id=@id');
       const payos_access_token = await issueReservationPayosToken(reservation_id,transaction);
 
-      // Only near-term reservations receive a confirmed physical table assignment.
-      // Far-out reservations keep a preferred table tag and area, then Staff finalizes later.
-      const tablesToAssign = normalizedTableIds.length
-        ? normalizedTableIds
-        : (selectedTable?.table_id ? [selectedTable.table_id] : []);
-
-      for (const tableId of tablesToAssign) {
+      // Keep the selected tables linked during the deposit hold.
+      for (const tableId of normalizedTableIds) {
         await transaction.request()
           .input('resId', sql.Int, reservation_id)
           .input('tableId', sql.SmallInt, tableId)
@@ -382,21 +427,6 @@ export const createPreSaveReservation = async (req, res) => {
     try {
       const io = getIO();
       if (io) {
-        io.emit("NEW_RESERVATION_REQUEST", {
-          reservation_id,
-          reservation_status: RESERVATION_STATUS.AWAITING_DEPOSIT,
-          table_assignment_status: tableAssignmentStatus,
-          preferred_table_id: selectedTable.table_id,
-          preferred_table_number: selectedTable.table_number,
-          preferred_area_id: selectedTable.area_id,
-          preferred_area_name: selectedTable.area_name,
-          book_entire_area: Boolean(book_entire_area),
-          order_code,
-          contact_name,
-          guest_count,
-          reservation_start_at,
-          customer_id: resolvedCustomerId || null
-        });
         io.to("room:manager").to("room:staff").emit("reservation:new", {
           reservation_id,
           reservation_status: RESERVATION_STATUS.AWAITING_DEPOSIT,
@@ -408,7 +438,7 @@ export const createPreSaveReservation = async (req, res) => {
           customer_id: resolvedCustomerId || null,
           reservation_start_at,
           guest_count,
-          contact_name
+          customer_name: contact_name
         });
       }
 
@@ -420,7 +450,7 @@ export const createPreSaveReservation = async (req, res) => {
         payload: { reservation_id, customer_id: resolvedCustomerId || null }
       }).catch((e) => console.error("[createPreSaveReservation] Notification dispatch failed:", e?.message));
     } catch (socketErr) {
-      console.warn("Socket emit failed for NEW_RESERVATION_REQUEST", socketErr);
+      console.warn("Socket emit failed for reservation:new", socketErr);
     }
 
     // 6. Formulate VietQR payload URL
@@ -443,9 +473,8 @@ export const createPreSaveReservation = async (req, res) => {
       preferred_table_number: selectedTable.table_number,
       preferred_area_id: selectedTable.area_id,
       preferred_area_name: selectedTable.area_name,
-      table_assignment_message: isConfirmedAssignment
-        ? `Table ${selectedTable.table_number} is confirmed for this reservation.`
-        : `Table ${selectedTable.table_number} is recorded as your preference. Staff will confirm the final table closer to your visit.`
+      payment_hold_expires_at: paymentHoldExpiresAt,
+      table_assignment_message: "The selected tables are held for 15 minutes. Pay the deposit to confirm your reservation."
     });
 
     } catch (transactionError) {
@@ -477,9 +506,10 @@ export const applyPromoCodeToReservation = async (req, res) => {
     const resResult = await pool.request()
       .input('resId', sql.Int, reservationId)
       .query(`
-        SELECT r.reservation_status, r.final_total, r.deposit_amount, r.applied_promo_code, r.customer_id,
+        SELECT r.reservation_status, r.final_total, r.deposit_amount, r.applied_promo_code, r.applied_promotion_id, r.customer_id,
                COALESCE(a.area_name, pa.area_name) AS area_name,
-               COALESCE(t.capacity, 2) AS capacity 
+               COALESCE(t.capacity, 2) AS capacity,
+               CASE WHEN ${DEPOSIT_HOLD_EXPIRED_SQL} THEN 1 ELSE 0 END AS hold_expired
         FROM dbo.Reservations r
         LEFT JOIN dbo.ReservationTables rt ON rt.reservation_id = r.reservation_id
         LEFT JOIN dbo.RestaurantTables t ON t.table_id = rt.table_id
@@ -500,11 +530,11 @@ export const applyPromoCodeToReservation = async (req, res) => {
     if (ownerId !== callerId) {
       return res.status(404).json({ success: false, message: "Reservation not found" });
     }
-    if (reservation.reservation_status !== RESERVATION_STATUS.AWAITING_DEPOSIT) {
+    if (reservation.reservation_status !== RESERVATION_STATUS.AWAITING_DEPOSIT || reservation.hold_expired) {
       return res.status(400).json({ success: false, message: "Can only apply promo to Awaiting Deposit reservations" });
     }
 
-    if (reservation.applied_promo_code) {
+    if (reservation.applied_promo_code || reservation.applied_promotion_id) {
       return res.status(400).json({ success: false, message: "A promo code has already been applied" });
     }
 
@@ -525,10 +555,10 @@ export const applyPromoCodeToReservation = async (req, res) => {
       .input('code', sql.NVarChar(50), promo_code)
       .input('userId', sql.Int, req.userId || 0)
       .query(`
-        SELECT cp.customer_promotion_id, cp.status, p.discount_type, p.discount_value, p.applicable_to, p.min_order_value, p.promotion_name, p.expires_at
+        SELECT cp.customer_promotion_id, cp.status, p.discount_type, p.discount_value, p.applicable_to, p.min_order_value, p.promotion_name, cp.expires_at
         FROM dbo.CustomerPromotions cp
         JOIN dbo.Promotions p ON cp.promotion_id = p.promotion_id
-        WHERE cp.redemption_code = @code AND cp.user_id = @userId
+        WHERE cp.promo_code = @code AND cp.customer_id = @userId
       `);
 
     let discount_amount = 0;
@@ -583,34 +613,43 @@ export const applyPromoCodeToReservation = async (req, res) => {
       promoName = result.promo.promotion_name;
     }
 
-    const areaSurchargeInfo = getAreaSurcharge(reservation.area_name, reservation.capacity);
-    const BASE_TABLE_DEPOSIT = 20000;
-    const net_total = BASE_TABLE_DEPOSIT + areaSurchargeInfo.surcharge + Math.max(0, preorderItemsTotal - discount_amount);
-    const new_deposit_amount = Math.round(net_total * 0.3);
-    const new_final_total = net_total - new_deposit_amount;
+    const tableDepositNew = resResult.recordset.reduce((total, table) => total + getAreaDeposit(table.area_name), 0);
+    const { depositAmount: new_deposit_amount, remainingFood: new_final_total, foodNet: foodNetNew } =
+      calculateReservationDeposit(tableDepositNew, preorderItemsTotal, discount_amount);
+    const net_total = tableDepositNew + foodNetNew;
 
     const transaction = new sql.Transaction(pool);
     await transaction.begin();
     try {
+      if (!customerPromotionId && !await canHoldPromoCode(transaction, promo_code)) {
+        await transaction.rollback();
+        return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+      }
       // Update reservation
-      await transaction.request()
+      const updated = await transaction.request()
         .input('resId', sql.Int, reservationId)
         .input('promo', sql.VarChar(50), promo_code)
         .input('promoId', sql.Int, customerPromotionId)
         .input('newDeposit', sql.Decimal(12,2), new_deposit_amount)
         .input('newFinalTotal', sql.Decimal(12,2), new_final_total)
         .query(`
-          UPDATE dbo.Reservations 
+          UPDATE r
           SET applied_promo_code = @promo, 
               applied_promotion_id = @promoId,
               deposit_amount = @newDeposit, 
               final_total = @newFinalTotal
-          WHERE reservation_id = @resId
+          FROM dbo.Reservations r
+          WHERE reservation_id = @resId AND r.reservation_status = N'Awaiting Deposit'
+            AND r.applied_promo_code IS NULL AND r.applied_promotion_id IS NULL AND NOT (${DEPOSIT_HOLD_EXPIRED_SQL});
         `);
+      if (updated.rowsAffected[0] !== 1) {
+        await transaction.rollback();
+        return res.status(409).json({ success: false, message: "The reservation no longer accepts a promotion." });
+      }
 
       // If it's a customer-redeemed promotion, mark it used
       if (customerPromotionId) {
-        await transaction.request()
+        const redemption = await transaction.request()
           .input('promoId', sql.Int, customerPromotionId)
           .input('resId', sql.Int, reservationId)
           .query(`
@@ -618,14 +657,18 @@ export const applyPromoCodeToReservation = async (req, res) => {
             SET status = N'used',
                 used_at = SYSDATETIME(),
                 used_in_reservation_id = @resId
-            WHERE customer_promotion_id = @promoId
+            WHERE customer_promotion_id = @promoId AND status = N'active' AND expires_at > SYSDATETIME()
           `);
+        if (redemption.rowsAffected[0] !== 1) {
+          await transaction.rollback();
+          return res.status(409).json({ success: false, message: "This promotion is no longer available." });
+        }
       }
 
       // Sync the preorder total_amount inside dbo.Orders
       await transaction.request()
         .input('resId', sql.Int, reservationId)
-        .input('totalAmount', sql.Decimal(12, 2), Math.max(0, preorderItemsTotal - discount_amount))
+        .input('totalAmount', sql.Decimal(12, 2), foodNetNew)
         .query(`
           UPDATE dbo.Orders 
           SET total_amount = @totalAmount 
@@ -642,6 +685,9 @@ export const applyPromoCodeToReservation = async (req, res) => {
       success: true,
       discount_amount,
       new_deposit_amount,
+      new_final_total,
+      discountAmount: discount_amount,
+      newTotalAmount: new_deposit_amount,
       promotion_name: promoName
     });
 
@@ -654,12 +700,12 @@ export const applyPromoCodeToReservation = async (req, res) => {
 export const cancelPendingPayment = async (req, res) => {
   try {
     const reservationId = parseInt(req.params.id, 10);
-    const userId = req.userId; // Provided by auth middleware
 
     if (isNaN(reservationId) || reservationId <= 0) {
       return res.status(400).json({ success: false, message: "Invalid reservation ID" });
     }
 
+    await ensurePayosSchema();
     const pool = await getRawPool();
     const transaction = new sql.Transaction(pool);
     await transaction.begin();
@@ -667,16 +713,13 @@ export const cancelPendingPayment = async (req, res) => {
     try {
       const resResult = await transaction.request()
         .input('resId', sql.Int, reservationId)
-        .input('customerId', sql.Int, userId || null)
         .query(`
-          SELECT reservation_status, customer_id 
-          FROM dbo.Reservations 
-          WHERE reservation_id = @resId 
-            AND ((@customerId IS NOT NULL AND customer_id = @customerId)
-              OR (@customerId IS NULL AND customer_id IS NULL))
+          SELECT reservation_status, customer_id, payos_access_token
+          FROM dbo.Reservations WITH (UPDLOCK, ROWLOCK)
+          WHERE reservation_id = @resId
         `);
 
-      if (resResult.recordset.length === 0) {
+      if (!canAccessReservationPayment(req, resResult.recordset[0])) {
         await transaction.rollback();
         return res.status(404).json({ success: false, message: "Reservation not found or unauthorized" });
       }
@@ -704,8 +747,9 @@ export const cancelPendingPayment = async (req, res) => {
         .input('actionName', sql.VarChar, 'PAYMENT_CANCELLED - Created by: Customer - Manual Abort')
         .input('targetTable', sql.VarChar, 'Reservations')
         .input('targetId', sql.Int, reservationId)
-        .input('newValue', sql.VarChar, JSON.stringify({ reservation_status: RESERVATION_STATUS.PAYMENT_FAILED }))
+        .input('newValue', sql.VarChar, JSON.stringify({ reservation_status: RESERVATION_STATUS.CANCELLED }))
         .query(`
+          ${releaseUnpaidReservationVouchersSql} AND r.reservation_id = @targetId;
           INSERT INTO dbo.AuditLogs (action_name, target_table, target_id, new_value_json, created_at)
           VALUES (@actionName, @targetTable, @targetId, @newValue, SYSDATETIME());
 

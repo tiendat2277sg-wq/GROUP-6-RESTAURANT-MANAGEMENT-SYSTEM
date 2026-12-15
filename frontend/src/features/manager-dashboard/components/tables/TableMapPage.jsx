@@ -77,6 +77,8 @@ function TableMapPage({ tables, setTables, pendingAction, role, toast }) {
   const [clockNow, setClockNow] = useState(() => new Date());
 
   const [isJiggling, setIsJiggling] = useState(false);
+  const [mergeMode, setMergeMode] = useState(false);
+  const [mergePick, setMergePick] = useState(null);
   const pressTimer = useRef(null);
 
   const isManager = role === "manager";
@@ -258,6 +260,35 @@ function TableMapPage({ tables, setTables, pendingAction, role, toast }) {
     }
   };
 
+  // Merge mode: click one table, then a second table in the same area to merge them.
+  const handleMergePick = async (t) => {
+    if (t.is_counter) {
+      toast("Omakase counter seats cannot be merged.", "error");
+      return;
+    }
+    if (!mergePick) {
+      setMergePick(t);
+      return;
+    }
+    if (mergePick.table_id === t.table_id) {
+      setMergePick(null);
+      return;
+    }
+    if (mergePick.area_id !== t.area_id) {
+      toast("Tables must be in the exact same area to merge.", "error");
+      return;
+    }
+    try {
+      await mergeTablesApi(mergePick.table_id, t.table_id, managerUserId);
+      toast("Tables merged successfully", "success");
+      setMergePick(null);
+      setMergeMode(false);
+      loadFilteredTables();
+    } catch (err) {
+      toast(err.message || "Merge failed", "error");
+    }
+  };
+
   const handleUnmerge = async (tableId) => {
     try {
       await unmergeTableApi(tableId, managerUserId);
@@ -349,14 +380,27 @@ function TableMapPage({ tables, setTables, pendingAction, role, toast }) {
         onToggleStatus={toggleStatusFilter}
         actions={
           isManager ? (
-            <Button variant="gold" icon="plus" onClick={() => setAddModalOpen(true)} className="sfx-tablemap__add-btn">
-              {translateLabel("Add Table")}
-            </Button>
+            <>
+              <Button
+                variant={mergeMode ? "danger" : "soft"}
+                onClick={() => { setMergeMode((v) => !v); setMergePick(null); setIsJiggling(false); }}
+              >
+                {translateLabel(mergeMode ? "Cancel merge" : "Merge Tables")}
+              </Button>
+              <Button variant="gold" icon="plus" onClick={() => setAddModalOpen(true)} className="sfx-tablemap__add-btn">
+                {translateLabel("Add Table")}
+              </Button>
+            </>
           ) : null
         }
       />
 
       <ContentPanel compact>
+        {mergeMode ? (
+          <p className="sfx-muted" style={{ margin: "0 0 12px", fontWeight: 600 }}>
+            {translateLabel(mergePick ? "Now choose the second table in the same area to merge." : "Choose the first table to merge.")}
+          </p>
+        ) : null}
         <div className={`sfx-tablemap-wrap ${listLoading ? "is-loading" : ""}`}>
           {!listLoading && groupedEntries.length === 0 ? (
             <div className="sfx-card">
@@ -392,7 +436,8 @@ function TableMapPage({ tables, setTables, pendingAction, role, toast }) {
                         }}
                         onDrop={(e) => handleDrop(e, t)}
                         className={`sfx-mtile sfx-mtile--${(t.upcoming_count > 0 && TABLE_STATUS_META[statusKey]?.tone === "green") ? "amber" : TABLE_STATUS_META[statusKey]?.tone} ${canMerge ? "is-jiggling" : ""}`}
-                        onClick={() => !isJiggling && setEditing({ ...t })}
+                        onClick={() => (mergeMode ? handleMergePick(t) : !isJiggling && setEditing({ ...t }))}
+                        style={mergePick?.table_id === t.table_id ? { outline: "3px solid #b8903a", outlineOffset: 2 } : undefined}
                       >
                         {t.upcoming_count > 0 && (
                           <div className="sfx-mtile__notif-badge" title={`${t.upcoming_count} upcoming reservation(s) queued`}>

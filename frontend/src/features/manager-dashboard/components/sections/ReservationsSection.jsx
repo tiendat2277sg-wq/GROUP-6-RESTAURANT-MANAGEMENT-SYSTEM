@@ -25,6 +25,8 @@ import { useManagerPortal } from "../../context/ManagerPortalContext.jsx";
 import ReservationStatusBadge from "@/components/shared/ReservationStatusBadge.jsx";
 import EmptyVal from "@/components/shared/EmptyVal.jsx";
 import { Pagination } from "@/components/ui/Pagination.jsx";
+import PaymentReviews from "./PaymentReviews.jsx";
+import DepositRefunds from "./DepositRefunds.jsx";
 
 
 
@@ -56,14 +58,16 @@ function formatReservationDateTime(reservation) {
  * This component handles the Manager's approval responsibilities ONLY.
  */
 function ReservationsSection({ reservations, setReservations, setTables, toast }) {
-  const { translateLabel } = useLanguage();
+  const { language, translateLabel } = useLanguage();
   const { user } = useManagerPortal();
+  const [refundRevision, setRefundRevision] = useState(0);
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [kpiCounts, setKpiCounts] = useState({ pending: 0, completed: 0, lost: 0 });
   const [active, setActive] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
@@ -163,6 +167,20 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
         setTotalCount(res.totalCount || 0);
         setTotalPages(res.totalPages || 1);
       }
+
+      // KPI cards must reflect ALL reservations in the date range, not just the 10 rows on this page.
+      try {
+        const kpiParams = { page: 1, limit: 2000, search: "", status: "all" };
+        if (params.startDate) { kpiParams.startDate = params.startDate; kpiParams.endDate = params.endDate; }
+        const all = await fetchAllReservations(user?.userId || user?.user_id, kpiParams);
+        if (all?.source === "api" && Array.isArray(all.data)) {
+          setKpiCounts({
+            pending: all.data.filter((x) => x.reservation_status === "Pending Request").length,
+            completed: all.data.filter((x) => x.reservation_status === "Completed").length,
+            lost: all.data.filter((x) => x.reservation_status === "Cancelled" || x.reservation_status === "No Show").length,
+          });
+        }
+      } catch (_) { /* keep previous KPI counts */ }
     } catch (error) {
       console.error("Failed to fetch paginated reservations:", error);
     }
@@ -182,18 +200,9 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
 
   /* ── KPI counts (now using totalCount from server for total bookings) ── */
   const kpiTotalBookings = totalCount;
-  const kpiPendingRequests = useMemo(
-    () => filtered.filter((r) => r.reservation_status === "Pending Request").length,
-    [filtered]
-  );
-  const kpiCompleted = useMemo(
-    () => filtered.filter((r) => r.reservation_status === "Completed").length,
-    [filtered]
-  );
-  const kpiLostBookings = useMemo(
-    () => filtered.filter((r) => r.reservation_status === "Cancelled" || r.reservation_status === "No Show").length,
-    [filtered]
-  );
+  const kpiPendingRequests = kpiCounts.pending;
+  const kpiCompleted = kpiCounts.completed;
+  const kpiLostBookings = kpiCounts.lost;
 
   /* ════════════════════════════════════════════════════════════
      STATE MACHINE HANDLERS (Manager-Only Actions)
@@ -414,7 +423,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
       } else if (requestType === 'cancel') {
         endpoint = `/api/manager/reservations/${reservationId}/resolve-cancel`;
         method = 'PATCH';
-        body = JSON.stringify({ decision });
+        body = JSON.stringify({ decision, reason: rejectReason });
       } else {
         // Generic fallback
         endpoint = `/api/manager/reservations/${reservationId}/resolve-request`;
@@ -430,6 +439,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
       });
       const data = await resp.json();
       if (!resp.ok || !data.success) throw new Error(data.message || 'Request failed');
+      if (data.refund) setRefundRevision(value => value + 1);
 
       // Apply pending changes to local state if confirmed edit
       let appliedChanges = {};
@@ -510,6 +520,8 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
         </article>
       </div>
 
+      <PaymentReviews />
+      <DepositRefunds revision={refundRevision} />
       <div className="sfx-card sfx-card--overflow-visible sfx-card--featured-dashboard staff-reservations-card">
         <header className="sfx-card__head sfx-card__head--dashboard">
           <div>
@@ -725,7 +737,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
                     {translateLabel("Reject Cancellation")}
                   </Button>
                   <Button variant="danger" onClick={() => setResolveConfirmPending({ type: 'cancel', decision: 'process' })}>
-                    {translateLabel("Process Refund & Cancel")}
+                    {language === "vi" ? "Duyệt hủy và chờ hoàn cọc" : "Approve cancellation and queue refund"}
                   </Button>
                 </>
               ) : (
@@ -1444,12 +1456,12 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
           >
             <h3 className="sfx-reservations__confirm-title">
               {resolveConfirmPending.type === "cancel"
-                ? (resolveConfirmPending.decision === "process" ? "Process Refund & Cancel" : "Reject Cancellation")
+                ? (resolveConfirmPending.decision === "process" ? (language === "vi" ? "Duyệt hủy và chờ hoàn cọc" : "Approve cancellation and queue refund") : "Reject Cancellation")
                 : (resolveConfirmPending.decision === "confirm" ? "✓ Confirm Edit Request" : "✕ Reject Edit Request")}
             </h3>
             <p className="sfx-reservations__confirm-desc">
               {resolveConfirmPending.type === "cancel" && resolveConfirmPending.decision === "process"
-                ? `This will cancel reservation #${String(active?.reservation_id || "").padStart(6, "0")}, release the table, and send a refund confirmation email. This cannot be undone.`
+                ? (language === "vi" ? "Hệ thống sẽ hủy đặt bàn và đưa khoản cọc đã thu vào danh sách chờ hoàn." : "The reservation will be cancelled and any collected deposit will be queued for refund.")
                 : resolveConfirmPending.type === "cancel" && resolveConfirmPending.decision === "reject"
                   ? `Reject the cancellation request. Reservation #${String(active?.reservation_id || "").padStart(6, "0")} stays Await Check-in.`
                   : resolveConfirmPending.decision === "confirm"

@@ -758,6 +758,12 @@ export async function deleteKdsDevice(deviceId) {
   return res;
 }
 
+export async function purgeKdsDevice(deviceId) {
+  const res = await request("/admin/kds-devices/" + deviceId + "/permanent", { method: "DELETE" });
+  if (!res?.success) throw createApiError(res?.message || "Could not delete KDS device.");
+  return res;
+}
+
 /* ------------------------------------------------------------------ */
 /* Phase 1 — Reservation Change Request Workflow APIs                  */
 /* ------------------------------------------------------------------ */
