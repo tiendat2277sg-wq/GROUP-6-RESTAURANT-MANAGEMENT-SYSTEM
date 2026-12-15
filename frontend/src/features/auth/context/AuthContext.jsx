@@ -94,7 +94,8 @@ export function AuthProvider({ children }) {
             saveAuthUser(normalized, Boolean(localStorage.getItem("phurai_auth_user")));
           })
           .catch((err) => {
-            if (err?.status === 404 || err?.status === 401) {
+            const dead = ["ACCOUNT_NOT_FOUND", "ACCOUNT_DEACTIVATED", "SESSION_REVOKED"].includes(err?.code);
+            if (dead) {
               console.warn("Ghost session detected, clearing auth data.");
               clearAuthUser();
               setIsAuthenticated(false);

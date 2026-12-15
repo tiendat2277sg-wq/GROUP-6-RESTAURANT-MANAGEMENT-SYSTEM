@@ -13,11 +13,28 @@ export const normalizeKey = (value) => value.trim().replace(/\s+/g, " ").toLower
 
 const HAS_LETTER = /\p{L}/u;
 const pad2 = (n) => String(n).padStart(2, "0");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const to24 = (h, m, ap) => `${pad2((Number(h) % 12) + (/pm/i.test(ap) ? 12 : 0))}:${m}`;
 
 export const PATTERNS = {
   vi: [
     [/^(\d+) unread$/i, (_, n) => `${n} chưa đọc`],
+    // en-US short dates produced by toLocale*String('en-US', ...): "Nov 11", "Nov 11, 03:20 PM", "Nov"
+    [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})(?:,? (\d{1,2}):(\d{2})(?::\d{2})? ?(AM|PM)?)?$/,
+      (_, mon, day, h, m, ap) => `${day} thg ${MONTHS.indexOf(mon) + 1}${h ? `, ${ap ? to24(h, m, ap) : `${pad2(h)}:${m}`}` : ""}`],
+    [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/, (_, mon) => `Thg ${MONTHS.indexOf(mon) + 1}`],
+    [/^Reservation (#\d+) from Customer ID (\d+) is created and awaiting payment\. (\d+) guests · (.+?)((?: · \d+ pre-order item\(s\))?)((?: · Promo Code: .+?)?)\. Pending 15m timeout\.$/i,
+      (_, id, cust, guests, when, pre, promo) =>
+        `Đặt bàn ${id} của khách hàng ID ${cust} đã được tạo và đang chờ thanh toán. ${guests} khách · ${when}` +
+        (pre ? pre.replace(/ · (\d+) pre-order item\(s\)/i, " · $1 món đặt trước") : "") +
+        (promo ? promo.replace(/ · Promo Code: /i, " · Mã khuyến mãi: ") : "") +
+        ". Hết hạn giữ bàn sau 15 phút."],
+    [/^Table (.+?) was estimated to be free at (.+?) but is still occupied\.(?: — Next reservation at (.+?))? ?Please check and take action\.$/i,
+      (_, table, time, next) => `Bàn ${table} dự kiến trống lúc ${time} nhưng vẫn đang có khách.${next ? ` — Đặt bàn tiếp theo lúc ${next}.` : ""} Vui lòng kiểm tra và xử lý.`],
+    [/^(\d+)d (\d+)h left$/i, (_, d, h) => `còn ${d} ngày ${h} giờ`],
+    [/^(\d+)h (\d+)m left$/i, (_, h, m) => `còn ${h} giờ ${m} phút`],
+    [/^(\d+)m (\d+)s left$/i, (_, m, s) => `còn ${m} phút ${s} giây`],
+    [/^Grace Period: (\d+)m (\d+)s left!?$/i, (_, m, s) => `Thời gian chờ: còn ${m} phút ${s} giây!`],
     [/^Go to slide (\d+)$/i, (_, n) => `Chuyển đến slide ${n}`],
     [/^(Entire Floor )?Capacity: (.+)$/i, (_, floor, rest) =>
       `${floor ? "Toàn bộ tầng — sức chứa" : "Sức chứa"}: ${rest.replace(/(\d+) standing/gi, "$1 đứng").replace(/(\d+) seated/gi, "$1 ngồi")}`],

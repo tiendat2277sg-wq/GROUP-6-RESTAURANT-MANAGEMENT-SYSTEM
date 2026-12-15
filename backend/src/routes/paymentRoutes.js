@@ -1,4 +1,6 @@
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
+import { canAccessReservationPayment } from '../utils/reservationPaymentAccess.js';
+import { ensurePayosSchema } from '../services/payos.js';
 import express from 'express';
 import vnpayRoutes from './vnpay.js';
 import payosRoutes from './payos.js';
@@ -10,6 +12,7 @@ import { handleSepayWebhook, requestCashOnDelivery, confirmCashPaymentStaff } fr
 import { processCashPayment } from '../controllers/ordersController.js';
 import { getIO } from '../socket.js';
 import { authMiddleware, requireRole } from '../middleware/auth.js';
+import { DEPOSIT_HOLD_EXPIRED_SQL, RESERVATION_DEPOSIT_PAID_SQL } from '../constants/reservationStatus.js';
 
 const router = express.Router();
 router.use(vnpayRoutes);
@@ -69,24 +72,23 @@ router.post('/orders/:orderId/start-payment', resolveUserId, requireOrderAccess,
 });
 
 // Polling endpoint for reservations
-router.get('/reservations/:id/status', async (req, res) => {
+router.get('/reservations/:id/status', resolveUserId, async (req, res) => {
   try {
     const { id } = req.params;
+    await ensurePayosSchema();
     const pool = await getRawPool();
     const result = await pool.request()
       .input('resId', sql.Int, parseInt(id, 10))
-      .query(`SELECT r.reservation_status,
-        CASE WHEN r.deposit_amount > 0 AND (
-          SELECT SUM(p.amount_paid - COALESCE(p.change_given, 0)) FROM dbo.Payments p
-          WHERE p.reservation_id = r.reservation_id AND p.order_id IS NULL AND p.payment_status = 'Completed'
-        ) >= r.deposit_amount THEN 1 ELSE 0 END AS deposit_paid
+      .query(`SELECT CASE WHEN ${DEPOSIT_HOLD_EXPIRED_SQL} THEN N'Cancelled' ELSE r.reservation_status END AS reservation_status,
+        r.customer_id, r.payos_access_token,
+        CASE WHEN ${RESERVATION_DEPOSIT_PAID_SQL} THEN 1 ELSE 0 END AS deposit_paid
         FROM dbo.Reservations r WHERE r.reservation_id = @resId`);
       
-    if (result.recordset.length === 0) {
+    if (!canAccessReservationPayment(req, result.recordset[0])) {
       return res.status(404).json({ success: false, message: 'Reservation not found' });
     }
-    
-    res.set('Cache-Control', 'no-store');
+
+    res.set('Cache-Control', 'private, no-store');
     return res.json({ success: true, data: { status: result.recordset[0].reservation_status, depositPaid: Boolean(result.recordset[0].deposit_paid) } });
   } catch (error) {
     console.error(error);
@@ -96,7 +98,7 @@ router.get('/reservations/:id/status', async (req, res) => {
 
 // Rehydrates the payment amount from the database. The client never calculates
 // a multi-table deposit itself; this is the authoritative amount used in QR.
-router.get('/reservations/:id/payment-quote', async (req, res) => {
+router.get('/reservations/:id/payment-quote', resolveUserId, async (req, res) => {
   try {
     const reservationId = Number(req.params.id);
     const orderCode = String(req.query.order_code || '').trim();
@@ -104,12 +106,14 @@ router.get('/reservations/:id/payment-quote', async (req, res) => {
       return res.status(400).json({ success: false, message: 'reservation id and order code are required.' });
     }
 
+    await ensurePayosSchema();
     const pool = await getRawPool();
     const result = await pool.request()
       .input('reservationId', sql.Int, reservationId)
       .input('orderCode', sql.VarChar(50), orderCode)
       .query(`
-        SELECT r.reservation_id, r.order_code, r.reservation_status,
+        SELECT r.reservation_id, r.order_code, r.reservation_status, r.customer_id, r.payos_access_token,
+               CASE WHEN ${DEPOSIT_HOLD_EXPIRED_SQL} THEN 1 ELSE 0 END AS hold_expired,
                r.deposit_amount, r.final_total,
                COUNT(rt.table_id) AS table_count,
                STRING_AGG(t.table_number, N', ') AS table_numbers
@@ -117,10 +121,17 @@ router.get('/reservations/:id/payment-quote', async (req, res) => {
         LEFT JOIN dbo.ReservationTables rt ON rt.reservation_id = r.reservation_id
         LEFT JOIN dbo.RestaurantTables t ON t.table_id = rt.table_id
         WHERE r.reservation_id = @reservationId AND r.order_code = @orderCode
-        GROUP BY r.reservation_id, r.order_code, r.reservation_status, r.deposit_amount, r.final_total;
+        GROUP BY r.reservation_id, r.order_code, r.reservation_status, r.created_at, r.customer_id,
+                 r.payos_access_token, r.deposit_amount, r.final_total;
       `);
     const quote = result.recordset[0];
-    if (!quote) return res.status(404).json({ success: false, message: 'Reservation payment was not found.' });
+    if (!canAccessReservationPayment(req, quote)) {
+      return res.status(404).json({ success: false, message: 'Reservation payment was not found.' });
+    }
+    res.set('Cache-Control', 'private, no-store');
+    if (quote.hold_expired || !['Awaiting Deposit', 'Pending Request'].includes(quote.reservation_status)) {
+      return res.status(409).json({ success: false, message: 'Reservation no longer accepts a deposit.' });
+    }
 
     const amount = Number(quote.deposit_amount || 0);
     const vietqrUrl = paymentQrUrl(amount, quote.order_code);
@@ -151,23 +162,28 @@ router.get('/reservations/:id/payment-quote', async (req, res) => {
  * then simulates the SePay webhook so the exact same payment confirmation
  * logic fires (DB update + socket emit → polling detects new status).
  * 
- * No auth required — the reservation_id is not guessable since it requires
- * knowing the order_code which is only shown to the paying customer.
+ * Only the booking owner or a holder of its payment token can verify a deposit.
  */
-router.post('/verify-deposit/:reservationId', async (req, res) => {
+router.post('/verify-deposit/:reservationId', resolveUserId, async (req, res) => {
   try {
     const { reservationId } = req.params;
+    await ensurePayosSchema();
     const pool = await getRawPool();
 
     const result = await pool.request()
       .input('resId', sql.Int, parseInt(reservationId, 10))
-      .query('SELECT reservation_status, order_code, deposit_amount FROM dbo.Reservations WHERE reservation_id = @resId');
+      .query(`SELECT reservation_status, order_code, deposit_amount, customer_id, payos_access_token,
+                     CASE WHEN ${DEPOSIT_HOLD_EXPIRED_SQL} THEN 1 ELSE 0 END AS hold_expired
+              FROM dbo.Reservations r WHERE reservation_id = @resId`);
 
-    if (result.recordset.length === 0) {
+    if (!canAccessReservationPayment(req, result.recordset[0])) {
       return res.status(404).json({ success: false, message: 'Reservation not found' });
     }
 
     const { reservation_status, order_code, deposit_amount } = result.recordset[0];
+    if (result.recordset[0].hold_expired) {
+      return res.status(409).json({ success: false, message: "The 15-minute deposit hold has expired." });
+    }
 
     // If already paid/confirmed, return success immediately
     const alreadyPaidStatuses = ['Await Check-in', 'Completed', 'Dining'];
@@ -230,52 +246,5 @@ router.post('/verify-deposit/:reservationId', async (req, res) => {
 
 // POST /api/payments/cash — Staff/Manager process a cash payment
 router.post('/cash', authMiddleware, requireRole(2, 3, 4), processCashPayment);
-
-// Mock success endpoint for testing locally (Requires Staff, Manager, or Admin)
-router.post('/mock-success', authMiddleware, requireRole(2, 4, 5), async (req, res) => {
-  try {
-    const { order_code } = req.body;
-    if (!order_code) {
-      return res.status(400).json({ success: false, message: 'Invalid order code' });
-    }
-    
-    const pool = await getRawPool();
-    let expectedAmount = 0;
-    
-    if (order_code.startsWith('FUKU') || order_code.startsWith('PHURAI') || order_code.startsWith('RES')) {
-      const resResult = await pool.request()
-        .input('orderCode', sql.VarChar, order_code)
-        .query('SELECT deposit_amount FROM dbo.Reservations WHERE order_code = @orderCode');
-      if (resResult.recordset.length > 0) {
-        expectedAmount = resResult.recordset[0].deposit_amount;
-      }
-    } else {
-      const orderIdMatch = order_code.match(/(DH|ORD)(\d+)/i);
-      if (orderIdMatch) {
-        const oResult = await pool.request()
-          .input('orderId', sql.Int, parseInt(orderIdMatch[2], 10))
-          .query('SELECT total_amount FROM dbo.Orders WHERE order_id = @orderId');
-        if (oResult.recordset.length > 0) {
-          expectedAmount = oResult.recordset[0].total_amount;
-        }
-      }
-    }
-    
-    // Simulate SePay payload perfectly
-    req.headers.authorization = process.env.SEPAY_API_KEY || 'Apikey Phurai_Secret_Token_2026';
-    req.body = {
-      transferAmount: expectedAmount || 1, 
-      content: order_code,
-      referenceCode: `MOCK-${Date.now()}`,
-      transferType: 'in'
-    };
-
-    // Forward to the exact same logic SePay uses
-    return handleSepayWebhook(req, res);
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ success: false, message: 'Server error' });
-  }
-});
 
 export default router;

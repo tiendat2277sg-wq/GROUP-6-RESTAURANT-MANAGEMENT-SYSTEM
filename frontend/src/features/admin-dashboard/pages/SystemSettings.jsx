@@ -645,15 +645,15 @@ export default function SystemSettings() {
                   description={translateLabel("Maximum guests allowed for online booking before contacting hotline.")}
                 />
 
-                {/* Service Charge Stepper */}
+                {/* VAT Stepper */}
                 <AppleNumberStepper
-                  label={translateLabel("Service Charge Percent")}
-                  value={getValue('service_charge', '5')}
-                  onChange={(val) => handleChange('service_charge', val)}
+                  label={translateLabel("VAT Percent")}
+                  value={getValue('vat_percent', '8')}
+                  onChange={(val) => handleChange('vat_percent', val)}
                   min={0}
                   max={30}
                   suffix="%"
-                  description={translateLabel("Service charge added to booking invoice total.")}
+                  description={translateLabel("VAT applied to every table bill (after cleaning fee and discount).")}
                 />
               </div>
             </div>
@@ -700,7 +700,7 @@ export default function SystemSettings() {
                 {/* No Show Grace Default Min Stepper */}
                 <AppleNumberStepper
                   label={translateLabel("No Show Grace Period")}
-                  value={getValue('no_show_grace_default_min', '20')}
+                  value={getValue('no_show_grace_default_min', '15')}
                   onChange={(val) => handleChange('no_show_grace_default_min', val)}
                   min={5}
                   max={60}

@@ -1,5 +1,12 @@
+import { canHoldPromoCode } from '../services/reservationPromoQuota.js';
+import { getAreaDeposit } from "../utils/areaDepositConfig.js";
+import { sqlLocalDateTime } from "../utils/sqlLocalDateTime.js";
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
 import express from "express";
+import { randomBytes } from "node:crypto";
+import { calculateReservationDeposit, MAX_ONLINE_RESERVATION_GUESTS } from "../../../shared/reservationDeposit.js";
+import { ensurePayosSchema } from "../services/payos.js";
+import { checkPromoCodeValidity } from "../controllers/promoCodesController.js";
 
 import pool from "../db.js";
 import { assertItemsAllowedForTables, assertItemsAllowedForReservation, assertSameSeatingKind, tableIdsOfReservation, PolicyError, sendPolicyError } from "../utils/areaDishPolicy.js";
@@ -14,8 +21,7 @@ import {
 } from "../utils/kitchenViewBooking.js";
 import { notifyStaffNewCustomerAction } from "../services/notificationService.js";
 import { getIO } from "../socket.js";
-import { sendBookingConfirmationEmail } from "../email.js";
-import { RESERVATION_STATUS } from "../constants/reservationStatus.js"; // backend-local copy — do NOT import from frontend/ (breaks Docker)
+import { ACTIVE_RESERVATION_STATUS_SQL, DEPOSIT_HOLD_EXPIRED_SQL, RESERVATION_STATUS } from "../constants/reservationStatus.js";
 import { updateReservationStatus } from "../services/reservationStateService.js";
 import { submitEditRequest, submitCancelRequest } from "../services/reservationRequestService.js";
 import {
@@ -26,12 +32,9 @@ import {
 } from "../controllers/customerReservationController.js";
 import { getUpgradeQuote, verifyUpgradePayment } from "../controllers/upgradePaymentController.js";
 import { validateReservationCreate, validateReservationUpdate } from "../middleware/validateReservation.js";
-import { sweepNoShows } from "../services/noShowSweeper.js";
 import { getReservationTimeline } from "../utils/timelineLogger.js";
 import {
   appendPreferredTableTags,
-  CONFIRMED_ASSIGNMENT_WINDOW_HOURS,
-  getAssignmentMode,
   parsePreferredTableTags,
   TABLE_ASSIGNMENT_STATUS,
 } from "../utils/tableAssignmentPolicy.js";
@@ -115,6 +118,15 @@ const SETTING_KEYS = [
   "closed_days",
 ];
 
+let settingsCache = { value: null, at: 0 };
+const SETTINGS_CACHE_TTL_MS = 30000;
+async function loadSettingsCached() {
+  if (settingsCache.value && Date.now() - settingsCache.at < SETTINGS_CACHE_TTL_MS) return settingsCache.value;
+  const value = await loadSettings();
+  settingsCache = { value, at: Date.now() };
+  return value;
+}
+
 async function loadSettings() {
   const placeholders = SETTING_KEYS.map(() => "?").join(", ");
 
@@ -135,7 +147,7 @@ async function loadSettings() {
     // Lunch service starts at 10:00 (break 15:00-17:00, dinner 17:00-22:00).
     open_time: map.open_time || "10:00",
     close_time: map.close_time || "22:00",
-    max_guests: Number(map.max_guests) || 12,
+    max_guests: Math.min(Number(map.max_guests) || MAX_ONLINE_RESERVATION_GUESTS, MAX_ONLINE_RESERVATION_GUESTS),
     table_hold_min: Number(map.table_hold_min) || 15,
     cancel_deadline_h: Number(map.cancel_deadline_h) || 2,
     restaurant_name: map.restaurant_name || "FUKU",
@@ -158,12 +170,17 @@ async function loadSettings() {
 function buildLocalDate(dateStr, timeStr) {
   if (!dateStr || !timeStr) return null;
 
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr)) || !/^\d{1,2}:\d{2}$/.test(String(timeStr))) return null;
   const [y, m, d] = String(dateStr).split("-").map(Number);
   const [hh, mm] = String(timeStr).split(":").map(Number);
 
   if ([y, m, d, hh, mm].some((n) => !Number.isFinite(n))) return null;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
 
-  return new Date(y, m - 1, d, hh, mm, 0, 0);
+  const built = new Date(y, m - 1, d, hh, mm, 0, 0);
+  // reject impossible dates such as 2026-02-31 that JS would silently roll over
+  if (built.getFullYear() !== y || built.getMonth() !== m - 1 || built.getDate() !== d) return null;
+  return built;
 }
 
 function timeToMinutes(timeStr) {
@@ -191,18 +208,6 @@ const UNAVAILABLE_REASON = {
   Inactive: "Not in service",
   Booked: "Already booked for this time",
 };
-
-const ACTIVE_RESERVATION_STATUS_SQL = `
-  N'Pending Request',
-  N'Awaiting Deposit',
-  N'Await Check-in',
-  N'Reserved',
-  N'Confirmed',
-  N'Paid',
-  N'Check-in',
-  N'Dining',
-  N'Overdue'
-`;
 
 const MULTI_TABLE_PURPOSES = new Set([
   "birthday", "business meeting", "family gathering", "special occasion", "private party",
@@ -249,72 +254,6 @@ function computeRecommendations(tables, guestCount) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Expire Old Holds                                                    */
-/* ------------------------------------------------------------------ */
-
-async function expireOldHolds() {
-  try {
-    const [rows] = await pool.query(`
-      SELECT reservation_id, reservation_start_at, special_request, reservation_status
-      FROM dbo.Reservations
-      WHERE reservation_status IN (N'Pending Request', N'Await Check-in', N'Awaiting Deposit')
-    `);
-
-    if (rows.length === 0) return;
-
-    const now = Date.now();
-    const toExpire = [];
-
-    for (const r of rows) {
-      const match = String(r.special_request || "").match(/\[Hold:\s*(\d+)m\]/);
-      const holdMins = match ? parseInt(match[1], 10) : 30;
-      const startMs = new Date(r.reservation_start_at).getTime();
-
-      if (now > startMs + holdMins * 60000) {
-        toExpire.push(r.reservation_id);
-      }
-    }
-
-    if (toExpire.length > 0) {
-      const placeholders = toExpire.map(() => "?").join(",");
-
-      // 1) Release tables assigned to the expired reservations
-      await pool.query(
-        `
-        UPDATE dbo.RestaurantTables
-        SET table_status = N'Available',
-            updated_at = SYSDATETIME()
-        WHERE table_id IN (
-            SELECT table_id
-            FROM dbo.ReservationTables
-            WHERE reservation_id IN (${placeholders})
-        )
-        `,
-        toExpire
-      );
-
-      // 2) Update reservation status to Cancelled to comply with CHECK constraint
-      for (const resId of toExpire) {
-        try {
-          await updateReservationStatus({
-            connection: pool,
-            reservationId: resId,
-            toStatus: RESERVATION_STATUS.CANCELLED,
-            staffId: null,
-            auditAction: "SYSTEM_HOLD_EXPIRED",
-            extraUpdates: ", cancel_reason = N'Hold expired', cancelled_at = SYSDATETIME()"
-          });
-        } catch (e) {
-          console.error("[expireOldHolds] Failed to update status for", resId, e.message);
-        }
-      }
-    }
-  } catch (err) {
-    console.error("Failed to expire old holds:", err);
-  }
-}
-
-/* ------------------------------------------------------------------ */
 /* GET /api/reservations/settings                                      */
 /* ------------------------------------------------------------------ */
 
@@ -331,7 +270,7 @@ router.get("/settings", async (_req, res) => {
       settings: {
         open_time: "10:00",
         close_time: "22:00",
-        max_guests: 12,
+        max_guests: MAX_ONLINE_RESERVATION_GUESTS,
         cancel_deadline_h: 2,
       },
     });
@@ -377,9 +316,9 @@ router.get("/menu", async (_req, res) => {
 
 router.get("/availability", async (req, res) => {
   try {
-    await expireOldHolds();
-    await sweepNoShows().catch((err) => console.error("[availability] Auto sweep failed:", err.message));
-
+    // Independent round trips to the (remote) DB run in parallel instead of one after another.
+    const settingsPromise = loadSettingsCached();
+    settingsPromise.catch(() => {});
     const { date, time } = req.query;
     const durationMinutes = Number(req.query.durationMinutes) || 120;
     const guestCount = Number(req.query.guestCount) || 1;
@@ -395,9 +334,16 @@ router.get("/availability", async (req, res) => {
     }
 
     const slotEnd = new Date(slotStart.getTime() + durationMinutes * 60000);
-    const settings = await loadSettings();
+    const settings = await settingsPromise;
     const bufferMinutes = Number(settings.table_hold_min) || 15;
-    const tableAssignmentStatus = getAssignmentMode(slotStart);
+    const tableAssignmentStatus = TABLE_ASSIGNMENT_STATUS.CONFIRMED;
+
+    if (Number(req.query.guestCount) > settings.max_guests) {
+      return res.status(400).json({
+        success: false,
+        message: `Guest count cannot exceed ${settings.max_guests}. Please contact us for larger groups.`,
+      });
+    }
 
     const [rows] = await pool.query(
       `SELECT
@@ -420,6 +366,7 @@ router.get("/availability", async (req, res) => {
          ) AS estimated_release_at,
          CASE
             WHEN t.table_status = N'Inactive' THEN N'Inactive'
+            WHEN t.table_status IN (N'Cleaning', N'Occupied') AND ? <= SYSDATETIME() THEN t.table_status
             WHEN EXISTS (
               SELECT 1
               FROM dbo.TableOccupancySessions tos
@@ -433,9 +380,10 @@ router.get("/availability", async (req, res) => {
               LEFT JOIN dbo.ReservationTables rt ON rt.reservation_id = r.reservation_id
               WHERE (
                 rt.table_id = t.table_id
-                OR r.special_request LIKE CONCAT('%[PreferredTableId: ', t.table_id, ']%')
+                OR r.special_request LIKE CONCAT('%[[]PreferredTableId: ', t.table_id, ']%')
               )
                 AND r.reservation_status IN (${ACTIVE_RESERVATION_STATUS_SQL})
+                AND NOT (${DEPOSIT_HOLD_EXPIRED_SQL})
                 AND DATEADD(minute, -?, r.reservation_start_at) < CASE WHEN a.area_name LIKE N'%omakase%' THEN ? ELSE ? END
                 AND DATEADD(minute, ?, r.reservation_end_at) > ?
             ) THEN N'Booked'
@@ -445,7 +393,11 @@ router.get("/availability", async (req, res) => {
         JOIN dbo.RestaurantAreas a ON t.area_id = a.area_id
         WHERE a.is_active = 1
         ORDER BY a.area_type, t.table_number;`,
-      [slotStart, bufferMinutes, new Date(slotStart.getTime() + OMAKASE_SEATING_MINUTES * 60000), slotEnd, bufferMinutes, slotStart]
+      [
+        sqlLocalDateTime(slotStart), sqlLocalDateTime(slotStart), bufferMinutes,
+        sqlLocalDateTime(new Date(slotStart.getTime() + OMAKASE_SEATING_MINUTES * 60000)),
+        sqlLocalDateTime(slotEnd), bufferMinutes, sqlLocalDateTime(slotStart),
+      ]
     );
 
     let tables = rows.map((row) => {
@@ -504,11 +456,7 @@ router.get("/availability", async (req, res) => {
       guestCount,
       tableAssignmentMode: tableAssignmentStatus,
       table_assignment_status: tableAssignmentStatus,
-      confirmedAssignmentWindowHours: CONFIRMED_ASSIGNMENT_WINDOW_HOURS,
-      assignmentMessage:
-        tableAssignmentStatus === TABLE_ASSIGNMENT_STATUS.CONFIRMED
-          ? "Selected tables are confirmed for this near-term booking window."
-          : "Selected tables are recorded as preferences. Staff confirms the final table closer to the visit.",
+      assignmentMessage: "Only available tables can be selected. Pay the deposit to confirm your reservation.",
       settings,
       tables,
       recommendedTableIds,
@@ -635,22 +583,20 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
     special_request,
     preorderItems,
     preorder_items,
+    promo_code,
     dining_purpose,
-    duration,
   } = req.body || {};
 
   // Normalise contact fields: prefer guest_* prefix (new), fall back to contact_* (legacy)
+  if (promo_code && !req.userId) {
+    return res.status(401).json({ success: false, message: "Please sign in to use a voucher." });
+  }
+
   const guestNameRaw  = guestNameField  || contact_name  || null;
   const guestPhoneRaw = guestPhoneField || contact_phone || null;
   const guestEmailRaw = guestEmailField || contact_email || null;
   // Support both camelCase and snake_case preorder field names
   const preorderItemsRaw = req.body.preorder_items || req.body.pre_order_items || req.body.preorderItems || [];
-
-  console.log("POST /api/reservations body:", JSON.stringify(req.body, null, 2));
-  console.log("Parsed preorderItems:", preorderItemsRaw);
-  console.log("Parsed table_ids:", table_ids);
-  console.log("Parsed preferred_area_id:", preferred_area_id);
-  console.log("Parsed userId:", req.userId);
 
   let slotStart = reservation_start_at
     ? new Date(reservation_start_at)
@@ -727,7 +673,7 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
       [Number(effective_preferred_area_id)]
     );
     kitchenArea = areaRows[0] || null;
-    kitchenViewBooking = Boolean(kitchenArea && isKitchenViewAreaName(kitchenArea.area_name));
+    kitchenViewBooking = Boolean(tableIds.length === 0 && kitchenArea && isKitchenViewAreaName(kitchenArea.area_name));
   }
 
   // Omakase area: the seating length is fixed, whatever end time the client sent.
@@ -800,10 +746,10 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
     }
 
     const effectiveDiningPurpose = dining_purpose || null;
-    const tableAssignmentStatus = getAssignmentMode(slotStart);
-    const isConfirmedAssignment = tableAssignmentStatus === TABLE_ASSIGNMENT_STATUS.CONFIRMED;
+    const tableAssignmentStatus = TABLE_ASSIGNMENT_STATUS.CONFIRMED;
     const finalSpecialRequestBase = special_request && special_request.trim() ? special_request.trim() : null;
 
+    await ensurePayosSchema();
     const connection = await pool.getConnection();
 
     try {
@@ -823,9 +769,10 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
         // Calculate overlaps
         const [overlapRows] = await connection.query(
           `SELECT ISNULL(SUM(guest_count), 0) AS total_overlapping_guests
-           FROM dbo.Reservations WITH (UPDLOCK, HOLDLOCK)
+           FROM dbo.Reservations r WITH (UPDLOCK, HOLDLOCK)
            WHERE preferred_area_id = ?
              AND reservation_status NOT IN (N'Cancelled', N'No Show', N'Reject Check-in', N'Completed')
+             AND NOT (${DEPOSIT_HOLD_EXPIRED_SQL})
              AND ? < DATEADD(minute, ?, reservation_end_at)
              AND ? > reservation_start_at`,
           [effective_preferred_area_id, slotStart, bufferMinutes, slotEnd]
@@ -929,6 +876,7 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
                    ON rt.reservation_id = r.reservation_id
                  WHERE rt.table_id = t.table_id
                    AND r.reservation_status IN (${ACTIVE_RESERVATION_STATUS_SQL})
+                AND NOT (${DEPOSIT_HOLD_EXPIRED_SQL})
                    AND DATEADD(minute, -?, r.reservation_start_at) < ?
                    AND DATEADD(minute, ?, r.reservation_end_at) > ?
                ) THEN N'Booked'
@@ -974,9 +922,7 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
 
       const conflict = kitchenViewBooking
         ? null
-        : isConfirmedAssignment
-          ? checkRows.find((r) => r.availability_at_slot !== "Available")
-          : checkRows.find((r) => r.table_status === "Inactive");
+        : checkRows.find((r) => r.availability_at_slot !== "Available");
 
       if (conflict) {
         await connection.rollback();
@@ -1005,6 +951,13 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
         });
       }
 
+      if (promo_code) {
+        if (!await canHoldPromoCode(connection, promo_code)) {
+          await connection.rollback();
+          connection.release();
+          return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+        }
+      }
       const initialStatus = "Awaiting Deposit";
       const preferredTableForTags = checkRows[0] || null;
       const finalSpecialRequest = kitchenViewBooking
@@ -1015,14 +968,12 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
           assignmentMode: tableAssignmentStatus,
         });
 
-      // AUTO-CONFIRM: INSERT directly as 'Pending Request'
       const [scopeRows] = await connection.query(
         `INSERT INTO dbo.Reservations
            (customer_id, contact_name, contact_phone, contact_email, preferred_area_id,
             reservation_start_at, reservation_end_at,
-            guest_count, special_request, dining_purpose, reservation_status, reservation_source,
-            confirmed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, N'Online', SYSDATETIME());
+            guest_count, special_request, dining_purpose, reservation_status, reservation_source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, N'Online');
          SELECT CAST(SCOPE_IDENTITY() AS INT) AS reservation_id;`,
         [
           customerId,
@@ -1045,9 +996,6 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
 
       const reservationId = scopeRows[0]?.reservation_id;
       if (!reservationId) throw new Error("Failed to retrieve reservation_id after INSERT. Check DB triggers or constraints.");
-
-      const created = { reservation_status: initialStatus, created_at: new Date() };
-
 
       const tablesToAssign = effectiveTableIds.length
         ? effectiveTableIds
@@ -1140,6 +1088,45 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
         }
       }
 
+      // 1. Calculate the raw total of all pre-ordered items
+      const preorderItemsTotal = totalAmount || 0;
+
+      // 2. Define the Base Table Deposit
+      const BASE_TABLE_DEPOSIT = checkRows.length ? checkRows.reduce((sum, row) => sum + getAreaDeposit(row.area_name), 0) : getAreaDeposit(kitchenArea?.area_name);
+
+      let discountAmount = 0;
+      if (promo_code) {
+        const promotion = await checkPromoCodeValidity(promo_code, preorderItemsTotal, 'Reservation');
+        if (!promotion.isValid) {
+          await connection.rollback();
+          connection.release();
+          return res.status(400).json({ success: false, message: promotion.message });
+        }
+        discountAmount = promotion.discount_amount;
+      }
+      const { depositAmount: deposit_amount, remainingFood: final_total, foodNet } =
+        calculateReservationDeposit(BASE_TABLE_DEPOSIT, preorderItemsTotal, discountAmount);
+      if (discountAmount > 0) {
+        await connection.query(
+          "UPDATE dbo.Orders SET total_amount=? WHERE reservation_id=? AND order_type=N'Preorder' AND order_status=N'Open'",
+          [foodNet, reservationId]
+        );
+        await connection.query(
+          "UPDATE p SET amount_paid=? FROM dbo.Payments p JOIN dbo.Orders o ON o.order_id=p.order_id WHERE o.reservation_id=? AND o.order_type=N'Preorder' AND p.payment_status=N'Pending'",
+          [foodNet, reservationId]
+        );
+      }
+      const order_code = 'RES' + reservationId;
+      const payosAccessToken = randomBytes(32).toString('hex');
+
+      // Update the DB with the newly generated order_code and precise financial values
+      await connection.query(
+        `UPDATE dbo.Reservations
+         SET deposit_amount = ?, final_total = ?, order_code = ?, payos_access_token = ?, applied_promo_code = ?
+         WHERE reservation_id = ?`,
+        [deposit_amount, final_total, order_code, payosAccessToken, promo_code || null, reservationId]
+      );
+
       const guestName = String(guestNameRaw || "").trim() || "Guest";
       const startLabel = `${String(slotStart.getHours()).padStart(2, "0")}:${String(
         slotStart.getMinutes()
@@ -1161,12 +1148,12 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
         ]
       );
 
-      // Notification for manager (user_id = 2 per PRD)
+      // Notification for every active manager (never a hard-coded user id: accounts can be recreated)
       await connection.query(
         `INSERT INTO dbo.Notifications (user_id, notification_type, title, message_body, is_read, sent_at)
-         VALUES (?, N'System', N'New Reservation Request', ?, 0, SYSDATETIME())`,
+         SELECT user_id, N'System', N'New Reservation Request', ?, 0, SYSDATETIME()
+         FROM dbo.UserAccounts WHERE role_id = 3 AND is_active = 1`,
         [
-          2, // Manager
           `New reservation from ${guestName} for ${guestCount} guests on ${formatLocalIso(slotStart)} at ${startLabel}`
         ]
       );
@@ -1212,101 +1199,12 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
           .filter(Boolean)
           .join(", ") || "—";
 
-      const io = getIO();
-      if (io) {
-        const newPayload = {
-          reservation_id: reservationId,
-          customer_name: guestName,
-          customer_phone: guestPhoneRaw || null,
-          email: guestEmailRaw || null,
-          reservation_start_at: formatLocalIso(slotStart),
-          reservation_date: slotStart.toISOString().slice(0, 10),
-          start_time: startLabel,
-          guest_count: guestCount,
-          party_size: guestCount,
-          area_name: kitchenViewBooking ? KITCHEN_VIEW_AREA_NAME : (checkRows[0]?.area_name || "General"),
-          special_request: finalSpecialRequest,
-          status: "confirmed",
-          reservation_status: initialStatus,
-          table_label: tableLabel,
-        };
-        io.to("room:manager").emit("reservation:new", newPayload);
-        io.to("room:staff").emit("reservation:new", newPayload);
-      }
-
-      // Fire-and-forget confirmation email — never crash the response
-      if (guestEmailRaw) {
-        const resDate = slotStart.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
-        const resTime = `${String(slotStart.getHours()).padStart(2, "0")}:${String(slotStart.getMinutes()).padStart(2, "0")}`;
-        const parsedAreaName = kitchenViewBooking
-          ? KITCHEN_VIEW_AREA_NAME
-          : (checkRows[0]?.area_name || null);
-        // Compute duration from actual slot diff (reliable) — fall back to frontend label
-        const durationMs = slotEnd.getTime() - slotStart.getTime();
-        const durationMins = Math.round(durationMs / 60000);
-        const durationLabel = duration
-          ? String(duration)
-          : durationMins > 0
-            ? `${durationMins} minutes`
-            : null;
-        const effectivePurpose = dining_purpose || null;
-        sendBookingConfirmationEmail({
-          toEmail:         guestEmailRaw,
-          customerName:    guestName,
-          customerPhone:   guestPhoneRaw || null,
-          reservationDate: resDate,
-          reservationTime: resTime,
-          reservationId,
-          diningPurpose:   effectivePurpose,
-          duration:        durationLabel,
-          areaName:        parsedAreaName,
-          tables:          tableSummaries,
-        }).catch((e) => console.error("[Email fire-and-forget] confirmationEmail failed:", e?.message));
-      }
-
-      // Fetch saved preorder items with dish names for response
-      let savedPreorderItems = [];
-      if (preorderItemsRaw && preorderItemsRaw.length > 0) {
-        try {
-          const [pRows] = await pool.query(
-            `SELECT pi.preorder_item_id, pi.dish_id, pi.quantity, pi.unit_price, pi.notes,
-                    d.dish_name
-             FROM dbo.PreorderItems pi
-             LEFT JOIN dbo.Dishes d ON pi.dish_id = d.dish_id
-             WHERE pi.reservation_id = ?
-             ORDER BY pi.created_at ASC`,
-            [reservationId]
-          );
-          savedPreorderItems = pRows;
-        } catch (e) {
-          console.error('[preorderItems fetch]', e?.message);
-        }
-      }
-
-      // 1. Calculate the raw total of all pre-ordered items
-      const preorderItemsTotal = totalAmount || 0;
-
-      // 2. Define the Base Table Deposit
-      const BASE_TABLE_DEPOSIT = 20000 * Math.max(1, effectiveTableIds.length);
-
-      // 3. Define the exact money the customer MUST pay upfront via QR right now
-      // 30% deposit of food + table, remaining 70% paid at checkout.
-      // NOTE: We don't have discount_amount computed here yet in this legacy route.
-      const net_total = BASE_TABLE_DEPOSIT + preorderItemsTotal;
-      const deposit_amount = Math.round(net_total * 0.3);
-      const final_total = net_total - deposit_amount;
-
-      console.log(`[AUTOMATION CHECK] Preorder: ${preorderItemsTotal} | Table Deposit: ${BASE_TABLE_DEPOSIT} | Net Total: ${net_total} | QR Target (30%): ${deposit_amount} | Remaining (70%): ${final_total}`);
-      
-      const order_code = `RES${reservationId}`;
-
-      // Update the DB with the newly generated order_code and precise financial values
-      await connection.query(
-        `UPDATE dbo.Reservations 
-         SET deposit_amount = ?, final_total = ?, order_code = ?
-         WHERE reservation_id = ?`,
-        [deposit_amount, final_total, order_code, reservationId]
-      );
+      const [savedPreorderItems] = validPreorderItems.length ? await connection.query(
+        `SELECT pi.preorder_item_id, pi.dish_id, pi.quantity, pi.unit_price, pi.notes, d.dish_name
+         FROM dbo.PreorderItems pi JOIN dbo.Dishes d ON d.dish_id=pi.dish_id
+         WHERE pi.reservation_id=? ORDER BY pi.created_at, pi.preorder_item_id`,
+        [reservationId]
+      ) : [[]];
 
       const qr_url = paymentQrUrl(deposit_amount, order_code);
 
@@ -1316,7 +1214,9 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
         final_total, // For frontend compatibility with pre-save logic
         order_code,
         qr_url,
+        payos_access_token: payosAccessToken,
         reservation: {
+          payos_access_token: payosAccessToken,
           reservation_id: reservationId,
           reservation_status: initialStatus,
           reservation_start_at: formatLocalIso(slotStart),
@@ -1340,47 +1240,37 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
         table_assignment_status: kitchenViewBooking
           ? TABLE_ASSIGNMENT_STATUS.CONFIRMED
           : tableAssignmentStatus,
-        table_assignment_message: isConfirmedAssignment || kitchenViewBooking
-          ? "Your table is confirmed for this reservation."
-          : "Your selected table is recorded as a preference. Staff will confirm the final table closer to your visit.",
+        table_assignment_message: "Pay the deposit within 15 minutes to confirm the selected tables.",
       };
 
       if (typeof paymentUrl !== 'undefined' && paymentUrl) {
         responsePayload.paymentUrl = paymentUrl;
       }
 
-      // --- BACKEND SWEEPER LOGIC ---
-      // 15-minute auto-cancel for pending payments
-      setTimeout(async () => {
-        try {
-          const [checkRes] = await pool.query('SELECT reservation_status FROM dbo.Reservations WHERE reservation_id = ?', [reservationId]);
-            
-          if (checkRes.length > 0 && checkRes[0].reservation_status === RESERVATION_STATUS.PENDING_PAYMENT) {
-            // Auto cancel
-            await updateReservationStatus({
-              connection: pool,
-              reservationId: reservationId,
-              toStatus: RESERVATION_STATUS.CANCELLED,
-              staffId: null,
-              auditAction: "PAYMENT_TIMEOUT_AUTO_CANCEL",
-              extraUpdates: ", cancel_reason = N'Payment Timeout (Auto Swept)', cancelled_at = SYSDATETIME()"
-            });
-            console.log(`[Sweeper] Reservation ${reservationId} was swept and cancelled due to payment timeout.`);
-            
-            // Note: We might also want to broadcast this cancellation
-            const io = getIO();
-            if (io) {
-              io.emit("reservation:status_changed", { reservation_id: reservationId, status: "Cancelled" });
-            }
-          }
-        } catch (e) {
-          console.error(`[Sweeper Error] Failed to sweep reservation ${reservationId}:`, e);
-        }
-      }, 15 * 60 * 1000); // 15 minutes
-      // -----------------------------
-
       await connection.commit();
       connection.release();
+
+      const io = getIO();
+      if (io) {
+        const newPayload = {
+          reservation_id: reservationId,
+          customer_name: guestName,
+          customer_phone: guestPhoneRaw || null,
+          email: guestEmailRaw || null,
+          reservation_start_at: formatLocalIso(slotStart),
+          reservation_date: slotStart.toISOString().slice(0, 10),
+          start_time: startLabel,
+          guest_count: guestCount,
+          party_size: guestCount,
+          area_name: kitchenViewBooking ? KITCHEN_VIEW_AREA_NAME : (checkRows[0]?.area_name || "General"),
+          special_request: finalSpecialRequest,
+          status: initialStatus,
+          reservation_status: initialStatus,
+          table_label: tableLabel,
+        };
+        io.to("room:manager").emit("reservation:new", newPayload);
+        io.to("room:staff").emit("reservation:new", newPayload);
+      }
 
       return res.status(201).json(responsePayload);
 
@@ -1414,9 +1304,6 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
 
 router.get("/my", resolveUserId, requireUserId, async (req, res) => {
   try {
-    await expireOldHolds();
-    await sweepNoShows().catch((err) => console.error("[GET /reservations/my] Auto sweep failed:", err.message));
-
     const selectedDate = String(req.query.date || "").trim();
     if (selectedDate && !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
       return res.status(400).json({
@@ -1481,7 +1368,8 @@ router.get("/my", resolveUserId, requireUserId, async (req, res) => {
     if (ids.length > 0) {
       const placeholders = ids.map(() => "?").join(", ");
 
-      const [tableRows] = await pool.query(
+      // The three lookups are independent: run them concurrently (one round trip instead of three).
+      const tableQuery = pool.query(
         `SELECT rt.reservation_id, t.table_id, t.table_number, t.capacity, t.area_id, a.area_name
          FROM dbo.ReservationTables rt
          JOIN dbo.RestaurantTables t ON rt.table_id = t.table_id
@@ -1489,6 +1377,40 @@ router.get("/my", resolveUserId, requireUserId, async (req, res) => {
          WHERE rt.reservation_id IN (${placeholders});`,
         ids
       );
+      const preorderQuery = pool.query(
+        `SELECT p.reservation_id,
+                p.dish_id,
+                p.quantity,
+                p.unit_price,
+                d.dish_name
+         FROM dbo.PreorderItems p
+         JOIN dbo.Dishes d ON p.dish_id = d.dish_id
+         WHERE p.reservation_id IN (${placeholders});`,
+        ids
+      );
+      const orderHistoryQuery = pool.query(
+        `SELECT o.reservation_id,
+                o.order_id,
+                o.order_type,
+                o.order_status,
+                o.created_at,
+                o.total_amount,
+                oi.order_item_id,
+                oi.quantity,
+                oi.unit_price,
+                oi.item_status,
+                d.dish_name
+         FROM dbo.Orders o
+         LEFT JOIN dbo.OrderItems oi ON oi.order_id = o.order_id
+         LEFT JOIN dbo.Dishes d ON d.dish_id = oi.dish_id
+         WHERE o.reservation_id IN (${placeholders})
+           AND o.order_type <> N'Preorder'
+         ORDER BY o.created_at ASC, o.order_id ASC, oi.order_item_id ASC;`,
+        ids
+      );
+
+      [tableQuery, preorderQuery, orderHistoryQuery].forEach((q) => q.catch(() => {}));
+      const [tableRows] = await tableQuery;
 
       tablesByReservation = tableRows.reduce((acc, row) => {
         const meta = TABLE_DISPLAY[row.table_number] || {
@@ -1509,17 +1431,7 @@ router.get("/my", resolveUserId, requireUserId, async (req, res) => {
         return acc;
       }, {});
 
-      const [preorderRows] = await pool.query(
-        `SELECT p.reservation_id,
-                p.dish_id,
-                p.quantity,
-                p.unit_price,
-                d.dish_name
-         FROM dbo.PreorderItems p
-         JOIN dbo.Dishes d ON p.dish_id = d.dish_id
-         WHERE p.reservation_id IN (${placeholders});`,
-        ids
-      );
+      const [preorderRows] = await preorderQuery;
 
       preorderByReservation = preorderRows.reduce((acc, row) => {
         acc[row.reservation_id] = acc[row.reservation_id] || [];
@@ -1534,26 +1446,7 @@ router.get("/my", resolveUserId, requireUserId, async (req, res) => {
         return acc;
       }, {});
 
-      const [orderHistoryRows] = await pool.query(
-        `SELECT o.reservation_id,
-                o.order_id,
-                o.order_type,
-                o.order_status,
-                o.created_at,
-                o.total_amount,
-                oi.order_item_id,
-                oi.quantity,
-                oi.unit_price,
-                oi.item_status,
-                d.dish_name
-         FROM dbo.Orders o
-         LEFT JOIN dbo.OrderItems oi ON oi.order_id = o.order_id
-         LEFT JOIN dbo.Dishes d ON d.dish_id = oi.dish_id
-         WHERE o.reservation_id IN (${placeholders})
-           AND o.order_type <> N'Preorder'
-         ORDER BY o.created_at ASC, o.order_id ASC, oi.order_item_id ASC;`,
-        ids
-      );
+      const [orderHistoryRows] = await orderHistoryQuery;
 
       orderHistoryByReservation = orderHistoryRows.reduce((acc, row) => {
         const reservationOrders = acc[row.reservation_id] || [];

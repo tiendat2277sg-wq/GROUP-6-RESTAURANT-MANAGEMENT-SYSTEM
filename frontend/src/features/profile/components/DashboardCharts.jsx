@@ -101,10 +101,11 @@ export const OrderCategoryChart = ({ data, onCategoryClick }) => {
   }, [data]);
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-6 w-full h-full">
+    <div className="flex flex-col sm:flex-row items-center gap-4 w-full flex-1 min-h-0">
       {/* Doughnut Chart */}
-      <div className="w-full sm:w-1/2 flex-1 flex items-center justify-center relative min-h-[180px]">
-        <PieChart width={180} height={180} className="dashboard-charts__pie-chart">
+      <div className="w-full sm:w-1/2 h-full min-h-[170px] flex items-center justify-center relative">
+        <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
+        <PieChart className="dashboard-charts__pie-chart">
           <Tooltip 
             contentStyle={{ borderRadius: '8px', border: '1px solid #f3f4f6', boxShadow: '0 2px 10px rgba(0,0,0,0.05)' }}
             itemStyle={{ color: '#111827', fontWeight: 600 }}
@@ -113,8 +114,8 @@ export const OrderCategoryChart = ({ data, onCategoryClick }) => {
             data={chartData}
             cx="50%"
             cy="50%"
-            innerRadius={50}
-            outerRadius={75}
+            innerRadius="58%"
+            outerRadius="85%"
             paddingAngle={4}
             dataKey="count"
             nameKey="category"
@@ -133,10 +134,11 @@ export const OrderCategoryChart = ({ data, onCategoryClick }) => {
             ))}
           </Pie>
         </PieChart>
+        </ResponsiveContainer>
       </div>
       
       {/* Progress Bars */}
-      <div className="w-full sm:w-1/2 flex flex-col gap-4">
+      <div className="w-full sm:w-1/2 max-h-full overflow-y-auto flex flex-col gap-2">
         {chartData.map((d, i) => (
           <div 
             key={i} 

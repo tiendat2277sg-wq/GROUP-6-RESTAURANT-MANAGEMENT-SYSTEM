@@ -521,7 +521,7 @@ function MenuCartDrawer() {
                     </div>
                     {Number(history.summary.serviceCharge) > 0 && (
                       <div className="flex justify-between items-center text-sm">
-                        <span className="text-gray-500">{language === 'vi' ? 'Phí phục vụ' : 'Service charge'}</span>
+                        <span className="text-gray-500">{language === 'vi' ? 'Phí dọn dẹp + VAT 8%' : 'Cleaning fee + VAT 8%'}</span>
                         <span>{formatVND(history.summary.serviceCharge)}</span>
                       </div>
                     )}

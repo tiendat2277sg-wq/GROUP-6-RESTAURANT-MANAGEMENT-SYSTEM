@@ -10,7 +10,8 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Clock, Play, CheckCircle2, AlertCircle, ChefHat, Keyboard, Loader2, Wifi } from "lucide-react";
-import { useSocket } from "@/core/socket/SocketContext.jsx";
+import { io } from "socket.io-client";
+import { SOCKET_URL } from "@/core/socket/socketConfig.js";
 import { Skeleton } from "@/components/ui/Skeleton.jsx";
 import { toast } from "react-hot-toast";
 
@@ -224,7 +225,6 @@ export function KitchenDashboardPage({ currentUser }) {
   const [deviceName, setDeviceName] = useState("");
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
-  const { socket } = useSocket();
 
   const handleAuthenticated = (name) => {
     setDeviceName(name);
@@ -257,19 +257,30 @@ export function KitchenDashboardPage({ currentUser }) {
   }, [authenticated, fetchQueue]);
 
   useEffect(() => {
-    if (!socket || !authenticated) return;
-    socket.emit("join:room", "room:kitchen");
+    if (!authenticated) return;
+    const socket = io(SOCKET_URL, {
+      auth: done => done({deviceToken:sessionStorage.getItem(KDS_TOKEN_KEY)}),
+      transports:["websocket"],
+    });
+    const revoke = () => {
+      sessionStorage.removeItem(KDS_TOKEN_KEY);
+      setTickets([]);
+      setAuthenticated(false);
+    };
     const handleNew = () => {
       toast("New order received!", { icon: "🔔", style: { background: "#1f2937", color: "#fff" } });
       fetchQueue();
     };
+    socket.on("auth:force_logout", revoke);
+    socket.on("disconnect", reason => { if (reason === "io server disconnect") revoke(); });
+    socket.on("connect_error", error => { if (error.message === "Invalid realtime session.") fetchQueue(); });
     socket.on("kds:new_ticket", handleNew);
     socket.on("kds:ticket_updated", fetchQueue);
     return () => {
-      socket.off("kds:new_ticket", handleNew);
-      socket.off("kds:ticket_updated", fetchQueue);
+      socket.removeAllListeners();
+      socket.disconnect();
     };
-  }, [socket, authenticated, fetchQueue]);
+  }, [authenticated, fetchQueue]);
 
   const handleUpdateStatus = async (ticket, newStatus) => {
     const ticketId = ticket.kitchen_ticket_id;

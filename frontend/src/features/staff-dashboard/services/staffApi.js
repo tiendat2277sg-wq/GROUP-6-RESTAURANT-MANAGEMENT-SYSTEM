@@ -403,8 +403,8 @@ export async function updateStaffOrderItemStatus(itemId, userId, payload) {
   return staffPatch(`/staff/orders/items/${itemId}/status`, userId, payload);
 }
 
-export async function voidStaffOrderItem(itemId, userId) {
-  return staffPatch(`/staff/orders/items/${itemId}/void`, userId, {});
+export async function voidStaffOrderItem(itemId, userId, reason = "") {
+  return staffPatch(`/staff/orders/items/${itemId}/void`, userId, { reason });
 }
 
 export async function fetchStaffBill(tableId) {
@@ -422,8 +422,8 @@ export async function checkoutStaffPayment(tableId, userId, payload) {
   return staffPost(`/staff/payments/${tableId}/checkout`, userId, payload);
 }
 
-export async function voidStaffBill(tableId, userId) {
-  return staffPost(`/staff/payments/${tableId}/void`, userId, {});
+export async function voidStaffBill(tableId, userId, reason = "") {
+  return staffPost(`/staff/payments/${tableId}/void`, userId, { reason });
 }
 
 export async function splitBillByAmountApi(orderId, userId, splits) {

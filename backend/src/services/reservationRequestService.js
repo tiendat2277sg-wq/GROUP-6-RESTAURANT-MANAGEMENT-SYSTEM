@@ -1,4 +1,5 @@
 import { priceUpgrade } from './customerPaymentIntents.js';
+import { sqlLocalDateTime } from '../utils/sqlLocalDateTime.js';
 /**
  * reservationRequestService.js
  * FUKU Restaurant Management System
@@ -65,7 +66,7 @@ function getFirstRequestedTableId(changes) {
 function getRequestedDate(value) {
   if (!value) return null;
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  return Number.isNaN(parsed.getTime()) ? null : sqlLocalDateTime(parsed);
 }
 
 function getRequestedPartySize(value) {
@@ -272,8 +273,8 @@ export async function submitEditRequest(reservationId, customerId, changes, call
       .input("financialApproval",sql.Bit,Boolean(paidIntent))
       .input("requestType", sql.NVarChar(30), requestType)
       .input("requestedTableId", sql.Int, getFirstRequestedTableId(sanitized))
-      .input("requestedStartAt", sql.DateTime2, getRequestedDate(sanitized.reservation_start_at))
-      .input("requestedEndAt", sql.DateTime2, getRequestedDate(sanitized.reservation_end_at))
+      .input("requestedStartAt", sql.VarChar(19), getRequestedDate(sanitized.reservation_start_at))
+      .input("requestedEndAt", sql.VarChar(19), getRequestedDate(sanitized.reservation_end_at))
       .input("requestedPartySize", sql.Int, getRequestedPartySize(sanitized.guest_count))
       .input("reason", sql.NVarChar(sql.MAX), reasonPayload)
       .query(`

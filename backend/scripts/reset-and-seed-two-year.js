@@ -96,17 +96,24 @@ INSERT dbo.RestaurantAreas (area_name, area_type, description, is_active, create
   (N'Premium Area', N'VIP', N'Premium dining tables.', 1, @OpenDate, @OpenDate),
   (N'Private Room', N'Private', N'Private rooms for groups and events.', 1, @OpenDate, @OpenDate),
   (N'Standard Area', N'Regular', N'Main dining room.', 1, @OpenDate, @OpenDate),
-  (N'Omakase Area', N'Bar', N'Dedicated chef counter. Omakase sets are booked in advance; counter orders are limited to drinks and desserts.', 1, @OpenDate, @OpenDate);
+  (N'Omakase Area', N'Bar', N'Dedicated chef counter. Omakase sets may be booked in advance or ordered at the counter with drinks and desserts.', 1, @OpenDate, @OpenDate);
 
 DECLARE @Layout TABLE (area_name NVARCHAR(80), table_number NVARCHAR(20), capacity TINYINT, price_tier NVARCHAR(20), x SMALLINT, y SMALLINT);
 INSERT @Layout VALUES
  (N'Kitchen View',N'K01',2,N'Standard',80,80),(N'Kitchen View',N'K02',4,N'Standard',180,80),(N'Kitchen View',N'K03',4,N'Standard',280,80),(N'Kitchen View',N'K04',6,N'Premium',380,80),
- (N'Omakase Area',N'OMK-01',2,N'Premium',755,815),(N'Omakase Area',N'OMK-02',2,N'Premium',830,815),(N'Omakase Area',N'OMK-03',2,N'Premium',905,815),(N'Omakase Area',N'OMK-04',2,N'Premium',980,815),
+ (N'Omakase Area',N'OMK-01',1,N'Premium',815,772),
+ (N'Omakase Area',N'OMK-02',1,N'Premium',860,772),
+ (N'Omakase Area',N'OMK-03',1,N'Premium',905,772),
+ (N'Omakase Area',N'OMK-04',1,N'Premium',952,820),
+ (N'Omakase Area',N'OMK-05',1,N'Premium',905,868),
+ (N'Omakase Area',N'OMK-06',1,N'Premium',860,868),
+ (N'Omakase Area',N'OMK-07',1,N'Premium',815,868),
+ (N'Omakase Area',N'OMK-08',1,N'Premium',768,820),
  (N'Premium Area',N'P01',2,N'Premium',80,220),(N'Premium Area',N'P02',4,N'Premium',180,220),(N'Premium Area',N'P03',4,N'Premium',280,220),(N'Premium Area',N'P04',6,N'VIP',380,220),
  (N'Private Room',N'R01',6,N'VIP',80,360),(N'Private Room',N'R02',8,N'VIP',220,360),(N'Private Room',N'R03',10,N'VIP',380,360),
  (N'Standard Area',N'S01',2,N'Standard',80,500),(N'Standard Area',N'S02',4,N'Standard',180,500),(N'Standard Area',N'S03',4,N'Standard',280,500),(N'Standard Area',N'S04',6,N'Standard',380,500),(N'Standard Area',N'S05',8,N'Premium',480,500);
-INSERT dbo.RestaurantTables (area_id,table_number,capacity,table_status,price_tier,static_qr_code,position_x,position_y,created_at,updated_at)
-SELECT a.area_id,l.table_number,l.capacity,N'Available',l.price_tier,N'RES-SEED-'+l.table_number,l.x,l.y,@OpenDate,@OpenDate
+INSERT dbo.RestaurantTables (area_id,table_number,capacity,table_status,price_tier,static_qr_code,position_x,position_y,is_counter,created_at,updated_at)
+SELECT a.area_id,l.table_number,l.capacity,N'Available',l.price_tier,N'RES-SEED-'+l.table_number,l.x,l.y,CASE WHEN l.area_name=N'Omakase Area' THEN 1 ELSE 0 END,@OpenDate,@OpenDate
 FROM @Layout l JOIN dbo.RestaurantAreas a ON a.area_name=l.area_name;
 
 INSERT dbo.MenuCategories (category_name,display_order,is_active,created_at,updated_at) VALUES

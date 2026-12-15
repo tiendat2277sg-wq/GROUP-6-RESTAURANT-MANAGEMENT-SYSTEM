@@ -28,6 +28,7 @@ async function api(path, options = {}) {
 }
 
 async function run() {
+  if (!process.env.SEPAY_API_KEY) throw new Error('SEPAY_API_KEY is required for this test environment.');
   const pool = await getRawPool();
   let reservationId;
   let tableIds = [];
@@ -39,7 +40,7 @@ async function run() {
     // fail if a party of 8 could incorrectly continue with insufficient seats.
     const tables = await pool.request().query(`
       WITH eligible AS (
-        SELECT t.table_id, t.area_id, t.capacity, t.table_status
+        SELECT t.table_id, t.area_id, t.capacity, t.table_status, t.static_qr_code
         FROM dbo.RestaurantTables t
         WHERE t.is_counter = 0
           AND t.table_status = N'Available'
@@ -61,7 +62,7 @@ async function run() {
         HAVING COUNT(*) >= 2 AND SUM(capacity) >= 8
         ORDER BY MIN(area_id)
       )
-      SELECT TOP 2 table_id, capacity, table_status
+      SELECT TOP 2 table_id, capacity, table_status, static_qr_code
       FROM eligible
       WHERE area_id = (SELECT area_id FROM chosen_area)
       ORDER BY table_id;
@@ -111,16 +112,12 @@ async function run() {
       `);
     }
 
-    const primaryScan = await api('/api/customer/qr-sessions/scan', {
-      method: 'POST', body: JSON.stringify({ table_id: tableIds[0] }),
-    });
+    const primaryScan = await api(`/api/customer/qr-sessions/scan/${encodeURIComponent(tables.recordset[0].static_qr_code)}`, { method: "GET" });
     const sessionId = Number(primaryScan.session?.session_id);
     assert(sessionId > 0, 'Primary-table QR scan did not return a session.');
     assert(Number(primaryScan.session.reservation_id) === reservationId, 'QR session is not linked to the event reservation.');
 
-    const childScan = await api('/api/customer/qr-sessions/scan', {
-      method: 'POST', body: JSON.stringify({ table_id: tableIds[1] }),
-    });
+    const childScan = await api(`/api/customer/qr-sessions/scan/${encodeURIComponent(tables.recordset[1].static_qr_code)}`, { method: "GET" });
     assert(Number(childScan.session?.session_id) === sessionId, 'Scanning the second table created a separate QR session.');
 
     const checkout = await api('/api/orders/checkout', {
@@ -139,7 +136,7 @@ async function run() {
     // through Payments, close QR sessions, and release both tables.
     await api('/api/payments/sepay-webhook', {
       method: 'POST',
-      headers: { Authorization: process.env.SEPAY_API_KEY || 'Apikey Phurai_Secret_Token_2026' },
+      headers: { Authorization: process.env.SEPAY_API_KEY },
       body: JSON.stringify({
         transferAmount: Number(dish.price),
         content: `ORD${orderId}`,

@@ -1,3 +1,4 @@
+import { revokeUserRealtime } from "../socket.js";
 import bcrypt from "bcryptjs";
 import { hashPassword } from "./password.js";
 import pool from "../db.js";
@@ -332,6 +333,7 @@ export async function resetPasswordWithOtp({ email, otp, newPassword }) {
       `UPDATE dbo.UserAccounts SET password_hash=?, session_version=session_version+1,
        force_password_reset=0, updated_at=SYSDATETIME() WHERE user_id=?`, [passwordHash,user.user_id]);
     await connection.commit();
+    revokeUserRealtime(user.user_id);
     return {ok:true};
   } catch (error) {
     await connection.rollback();

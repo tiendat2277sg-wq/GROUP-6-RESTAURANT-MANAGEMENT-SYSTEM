@@ -148,10 +148,8 @@ export async function assertItemsAllowedForTables(tableIds, items, executor, { a
 
 /** Moving a party between Omakase and non-Omakase tables is not allowed (menus differ). */
 export async function assertSameSeatingKind(fromTableIds, toTableIds, executor) {
-  const [from, to] = await Promise.all([
-    resolveTablesOmakase(fromTableIds, executor),
-    resolveTablesOmakase(toTableIds, executor),
-  ]);
+  const from = await resolveTablesOmakase(fromTableIds, executor);
+  const to = await resolveTablesOmakase(toTableIds, executor);
   if (to.mixed) throw new PolicyError("OMAKASE_NO_MIXED_AREAS");
   if (from.known && to.known && from.omakase !== to.omakase) throw new PolicyError("OMAKASE_NO_TRANSFER");
 }

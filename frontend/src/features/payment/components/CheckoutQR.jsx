@@ -233,7 +233,7 @@ export default function CheckoutQR({
                       </div>
                       {Number(historyData?.summary?.serviceCharge) > 0 && (
                         <div className="flex justify-between items-center">
-                          <span>{language === 'vi' ? 'Phí phục vụ' : 'Service charge'}</span>
+                          <span>{language === 'vi' ? 'Phí dọn dẹp + VAT 8%' : 'Cleaning fee + VAT 8%'}</span>
                           <span>{formatVND(historyData.summary.serviceCharge)}</span>
                         </div>
                       )}

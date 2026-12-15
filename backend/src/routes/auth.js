@@ -1,3 +1,4 @@
+import { revokeUserRealtime } from "../socket.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import pool from "../db.js";
@@ -778,6 +779,7 @@ router.post("/first-login-reset", async (req, res) => {
        AND (force_password_reset=1 OR last_login_at IS NULL)`,
       [hashPassword(newPassword), decoded.user_id, decoded.sessionVersion ?? 0]);
     if (!changed.length) return res.status(401).json({message:"Please sign in again."});
+    revokeUserRealtime(decoded.user_id);
 
     // Fetch user and issue normal token
     const [users] = await pool.query(`${PROFILE_SELECT} WHERE ua.user_id = ?`, [decoded.user_id]);

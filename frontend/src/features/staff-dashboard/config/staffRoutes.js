@@ -7,26 +7,32 @@ export { STAFF_ROLE, STAFF_ROLE_LABEL };
 
 const ROLE_ID_MAP = {
   2: STAFF_ROLE.RESTAURANT,
+  3: STAFF_ROLE.MANAGER, // Manager may use the staff portal (no shift check-in)
+  4: STAFF_ROLE.ADMIN, // Admin may use the staff portal (no shift check-in)
 };
 
 const ROLE_NAME_MAP = {
   "restaurant staff": STAFF_ROLE.RESTAURANT,
   "kitchen staff": STAFF_ROLE.KITCHEN,
+  manager: STAFF_ROLE.MANAGER,
+  admin: STAFF_ROLE.ADMIN,
 };
 
 export const STAFF_DEFAULT_PATH = {
   [STAFF_ROLE.RESTAURANT]: `${STAFF_BASE}/reservations`,
   [STAFF_ROLE.KITCHEN]:    `/kds`,
+  [STAFF_ROLE.MANAGER]:    `${STAFF_BASE}/reservations`,
+  [STAFF_ROLE.ADMIN]:      `${STAFF_BASE}/reservations`,
 };
 
 // Role 2 = Restaurant Staff: all floor ops + KDS (user-JWT Staff view)
 // KDS Devices use /kds directly via device-JWT, not through /staff/*
 const SEGMENT_ROLE_ACCESS = {
   shifts: [STAFF_ROLE.RESTAURANT],
-  reservations: [STAFF_ROLE.RESTAURANT],
-  tables:       [STAFF_ROLE.RESTAURANT],
-  payments:     [STAFF_ROLE.RESTAURANT],
-  kds:          [STAFF_ROLE.RESTAURANT],  // Staff (user-JWT): Ready alerts + Served action
+  reservations: [STAFF_ROLE.RESTAURANT, STAFF_ROLE.MANAGER, STAFF_ROLE.ADMIN],
+  tables:       [STAFF_ROLE.RESTAURANT, STAFF_ROLE.MANAGER, STAFF_ROLE.ADMIN],
+  payments:     [STAFF_ROLE.RESTAURANT, STAFF_ROLE.MANAGER, STAFF_ROLE.ADMIN],
+  kds:          [STAFF_ROLE.RESTAURANT, STAFF_ROLE.MANAGER, STAFF_ROLE.ADMIN],  // Staff (user-JWT): Ready alerts + Served action
 };
 
 export function resolveStaffRole(user) {

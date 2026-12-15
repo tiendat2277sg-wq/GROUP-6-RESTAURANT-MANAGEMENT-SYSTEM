@@ -20,8 +20,13 @@ const accountCache = new Map(); // user_id -> { account, expires }
 const inflight = new Map(); // user_id -> Promise<account|undefined>
 
 export function invalidateUserSession(userId) {
-  if (userId === undefined || userId === null) accountCache.clear();
-  else accountCache.delete(Number(userId));
+  if (userId == null) {
+    accountCache.clear();
+    inflight.clear();
+    return;
+  }
+  accountCache.delete(Number(userId));
+  inflight.delete(Number(userId));
 }
 
 async function loadAccount(userId) {
@@ -41,27 +46,32 @@ async function getAccount(userId) {
   if (!pending) {
     pending = loadAccount(userId)
       .then((account) => {
-        if (account && ACCOUNT_CACHE_TTL_MS > 0) {
+        if (account && inflight.get(key) === pending && ACCOUNT_CACHE_TTL_MS > 0) {
           if (accountCache.size >= ACCOUNT_CACHE_MAX) accountCache.delete(accountCache.keys().next().value);
           accountCache.set(key, { account, expires: Date.now() + ACCOUNT_CACHE_TTL_MS });
         }
         return account;
       })
-      .finally(() => inflight.delete(key));
+      .finally(() => {
+        if (inflight.get(key) === pending) inflight.delete(key);
+      });
     inflight.set(key, pending);
   }
   return pending;
 }
 
-export async function verifyUserSession(token) {
+export async function verifyUserSession(token, {fresh = false} = {}) {
   let claims;
   try { claims = jwt.verify(token, process.env.JWT_SECRET, {algorithms:['HS256']}); }
   catch { throw unauthorized('Invalid or expired session.'); }
   if (!claims.user_id || !claims.role_id) throw unauthorized('Invalid user session.');
-  const account = await getAccount(claims.user_id);
+  const account = await (fresh ? loadAccount(claims.user_id) : getAccount(claims.user_id));
   if (!account) throw unauthorized('Account not found.', 'ACCOUNT_NOT_FOUND');
   if (!account.is_active) throw unauthorized('Account deactivated.', 'ACCOUNT_DEACTIVATED');
-  if (Number(account.session_version) !== Number(claims.sessionVersion ?? 0) || Number(account.revoked_epoch)>Number(claims.iat || 0)) throw unauthorized('Session revoked.', 'SESSION_REVOKED');
+  // Session versions are authoritative for issued tokens; the timestamp covers older tokens without a version.
+  const versionChanged = Number(account.session_version) !== Number(claims.sessionVersion ?? 0);
+  const legacyExpired = claims.sessionVersion == null && Number(account.revoked_epoch) > Number(claims.iat || 0);
+  if (versionChanged || legacyExpired) throw unauthorized('Session revoked.', 'SESSION_REVOKED');
   return {...claims, user_id:Number(account.user_id), role_id:Number(account.role_id), role_name:account.role_name,
     full_name:account.full_name,email:account.email};
 }

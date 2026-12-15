@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const base = 'http://localhost:5001';
+const results = [];
+for (const route of ['/', '/health', '/api/menu', '/api/local/qr?data=local-test', '/api/local/payment']) {
+  const response = await fetch(base + route);
+  assert.equal(response.status, 200, route);
+  if (route === '/api/menu') assert.ok((await response.json()).data.length > 0);
+  results.push({check:route, status:'passed'});
+}
+const login = await fetch(base+'/api/login', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({email:'phuadmin@phurai.vn',password:process.env.LOCAL_TEST_PASSWORD || 'Local@2026!'})});
+assert.equal(login.status,200);
+assert.ok((await login.json()).token);
+results.push({check:'Admin login with local database',status:'passed'});
+const google = await fetch(base+'/api/auth/google', {method:'POST'});
+assert.ok([400, 503].includes(google.status), 'Google login requires configuration and a credential');
+results.push({check:'Unauthenticated Google login rejected',status:'passed'});
+// Config is loaded after HTTP tests: it enables the server-side offline guard.
+const {sendVerificationEmail} = await import('../backend/src/email.js');
+const before = new Set(fs.existsSync('local-data/mail') ? fs.readdirSync('local-data/mail') : []);
+await sendVerificationEmail('offline-test@example.invalid','123456');
+const created = fs.readdirSync('local-data/mail').filter(n => !before.has(n));
+assert.ok(created.length > 0);
+assert.ok(created.some(n => fs.readFileSync('local-data/mail/'+n,'utf8').includes('123456')));
+for (const name of created) fs.unlinkSync('local-data/mail/'+name);
+results.push({check:'OTP email written locally',status:'passed'});
+await assert.rejects(fetch('https://example.com'), /External requests are disabled/);
+results.push({check:'External fetch blocked',status:'passed'});
+const {default:sql} = await import('../backend/src/sql-driver.js');
+const pool = await sql.connect({connectionString:'Driver={ODBC Driver 18 for SQL Server};Server=localhost;Database=System_Restaurant;Trusted_Connection=Yes;Encrypt=No;TrustServerCertificate=Yes;'});
+const tx = new sql.Transaction(pool);
+await tx.begin();
+const request = new sql.Request(tx);
+const r = await request.input('value',sql.NVarChar,'local-test').query('SELECT @value AS value');
+assert.equal(r.recordset[0].value,'local-test');
+await tx.rollback();
+await pool.close();
+results.push({check:'Windows SQL parameter binding and transactions',status:'passed'});
+fs.writeFileSync('local-data/verification.json', JSON.stringify({testedAt:new Date().toISOString(),results},null,2));
+console.log(JSON.stringify(results,null,2));

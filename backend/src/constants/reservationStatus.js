@@ -36,6 +36,32 @@ export const RESERVATION_STATUS = {
   get PENDING_LEGACY() { return 'Pending Request'; }
 };
 
+import { DEPOSIT_HOLD_MINUTES } from "../../../shared/reservationDeposit.js";
+
+export { DEPOSIT_HOLD_MINUTES };
+export const CHECK_IN_EARLY_MINUTES = 30;
+export const CHECK_IN_WINDOW_SQL = `SYSDATETIME() BETWEEN
+  DATEADD(minute, -${CHECK_IN_EARLY_MINUTES}, r.reservation_start_at) AND
+  DATEADD(minute, COALESCE(NULLIF(r.no_show_grace_minutes, 0), 15), r.reservation_start_at)`;
+export const DEPOSIT_HOLD_EXPIRED_SQL = `r.reservation_status = N'Awaiting Deposit' AND r.created_at <= DATEADD(minute, -${DEPOSIT_HOLD_MINUTES}, SYSDATETIME())`;
+export const RESERVATION_DEPOSIT_PAID_SQL = `r.deposit_amount > 0 AND (
+  SELECT SUM(p.amount_paid - COALESCE(p.change_given, 0)) FROM dbo.Payments p
+  WHERE p.reservation_id = r.reservation_id AND p.order_id IS NULL AND p.payment_status = N'Completed'
+) >= r.deposit_amount`;
+
+export const ACTIVE_RESERVATION_STATUS_SQL = `
+  N'Pending Request',
+  N'Awaiting Deposit',
+  N'Await Check-in',
+  N'Reserved',
+  N'Confirmed',
+  N'Paid',
+  N'Check-in',
+  N'Dining',
+  N'Pending Payment',
+  N'Overdue'
+`;
+
 export const STATUS_GROUP = {
   PENDING: 'pending',
   ACTIVE: 'active',
@@ -66,6 +92,7 @@ export const ALLOWED_TRANSITIONS = {
   [RESERVATION_STATUS.AWAITING_DEPOSIT]: [RESERVATION_STATUS.AWAIT_CHECK_IN, RESERVATION_STATUS.NO_SHOW, RESERVATION_STATUS.CANCELLED],
   [RESERVATION_STATUS.AWAIT_CHECK_IN]: [RESERVATION_STATUS.DINING, RESERVATION_STATUS.CANCELLED, RESERVATION_STATUS.NO_SHOW],
   [RESERVATION_STATUS.DINING]: [RESERVATION_STATUS.COMPLETED],
+  'Pending Payment': [RESERVATION_STATUS.COMPLETED],
   [RESERVATION_STATUS.COMPLETED]: [],
   [RESERVATION_STATUS.CANCELLED]: [],
   [RESERVATION_STATUS.NO_SHOW]: [],

@@ -369,7 +369,7 @@ function PasswordAuthenticationPanel({ profile, onPasswordReset, onPhoneUpdate }
     setPhoneError("");
     const trimmed = phoneDraft.trim();
     if (trimmed && !isValidVietnamPhone(trimmed)) {
-      setPhoneError("Enter a valid phone number (10–11 digits).");
+      setPhoneError("Enter a valid 10-digit phone number.");
       return;
     }
     setPhoneSaving(true);

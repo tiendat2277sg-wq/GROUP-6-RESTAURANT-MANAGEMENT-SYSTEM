@@ -15,11 +15,14 @@ export function maxTablesForParty(guestCount, atOmakase = false) {
 /** Returns an error message, or null when the number of tables is acceptable. */
 export function checkTableCount({ tableCount, guestCount, areaNames = [], diningPurpose = "" }) {
   const atOmakase = areaNames.length > 0 && areaNames.every((name) => /omakase/i.test(String(name || "")));
+  if (atOmakase) {
+    return Number(tableCount) === Number(guestCount)
+      ? null
+      : `Omakase seats one guest each: select exactly ${guestCount} seat(s).`;
+  }
   const isEvent = MULTI_TABLE_PURPOSES.has(String(diningPurpose || "").trim().toLowerCase());
-  if (isEvent && !atOmakase) return null;
-  const max = maxTablesForParty(guestCount, atOmakase);
+  if (isEvent) return null;
+  const max = maxTablesForParty(guestCount);
   if (Number(tableCount) <= max) return null;
-  return atOmakase
-    ? `Omakase seats one guest each: ${guestCount} guest(s) can reserve at most ${max} seat(s).`
-    : `${guestCount} guest(s) can reserve at most ${max} table(s).`;
+  return `${guestCount} guest(s) can reserve at most ${max} table(s).`;
 }

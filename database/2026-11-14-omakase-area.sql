@@ -1,10 +1,10 @@
 /* ============================================================================
    Khu bàn OMAKASE - chạy MỘT LẦN trên database (local và database trên hosting).
-   An toàn khi chạy lại: chỉ thêm cái còn thiếu, không xóa và không sửa dữ liệu cũ.
+   Chạy lại an toàn: thêm ghế còn thiếu và chuẩn hóa sức chứa, giữ nguyên lịch đặt và mã QR đã có.
 
    Quy tắc (backend + giao diện đã áp dụng, nhận diện khu theo TÊN chứa "omakase"):
    - Bàn thường: không gọi được set Omakase.
-   - Bàn khu Omakase: chỉ gọi đồ uống và tráng miệng tại bàn; set Omakase đặt trước khi đặt bàn.
+   - Bàn khu Omakase: gọi set Omakase, đồ uống và tráng miệng; có thể đặt trước set khi đặt bàn.
    - Khu Omakase: bếp mở ở giữa, 8 chỗ ngồi bao quanh, mỗi khách một chỗ (mỗi chỗ là một bàn, capacity 1).
    - Mỗi suất Omakase cố định 2 giờ 30 phút; quá giờ phụ thu 20% tổng hóa đơn (phí phạt quá giờ).
    - Bàn khu Omakase không ghép được với khu khác, không đổi qua lại giữa khu Omakase và khu khác.
@@ -29,7 +29,7 @@ WHERE NOT EXISTS (SELECT 1 FROM dbo.RestaurantTables x WHERE x.table_number = t.
 UPDATE rt SET rt.area_id = @areaId, rt.is_counter = 1, rt.capacity = 1, rt.updated_at = SYSDATETIME()
 FROM dbo.RestaurantTables rt
 JOIN @tables t ON t.table_number = rt.table_number
-WHERE rt.area_id <> @areaId OR rt.capacity <> 1;
+WHERE rt.area_id <> @areaId OR rt.capacity <> 1 OR rt.is_counter <> 1;
 GO
 
 /* Kiểm tra: phải thấy 8 chỗ ngồi OMK-01..08, mỗi chỗ capacity = 1 thuộc 'Omakase Area' */

@@ -32,6 +32,7 @@ export const ADMIN_NAV_GROUPS = [
     items: [
       { id: "system-settings",  label: "System settings",   icon: "settings", to: "/admin/settings/system" },
       { id: "floor-plan",       label: "Floor Plan Config",  icon: "table",    to: "/admin/settings/floor-plan" },
+      { id: "kds-devices",      label: "KDS devices",        icon: "settings", to: "/admin/settings/kds-devices" },
     ],
   },
 ];

@@ -1,6 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import takeoutArrow from '@/assets/images/takeout/takeout-arrow.svg';
-import takeoutPhone from '@/assets/images/takeout/takeout-phone.svg';
+import { ArrowUpRight, Phone } from 'lucide-react';
 
 function TakeOutBottom() {
   const { translateLabel } = useLanguage();
@@ -40,23 +39,27 @@ function TakeOutBottom() {
       </section>
 
       <section className="takeout-contact" aria-label={translateLabel("Takeout contact and delivery")}>
-        <div className="takeout-contact__delivery">
+        <div className="takeout-contact__card">
           <span className="takeout-contact__label">{translateLabel("FOR DELIVERY")}</span>
-          <a className="takeout-contact__link" href="#grab">
-            <span>{translateLabel("GRAB")}</span>
-            <img src={takeoutArrow} alt="" />
-          </a>
-          <a className="takeout-contact__link" href="#shopeefood">
-            <span>{translateLabel("SHOPEEFOOD")}</span>
-            <img src={takeoutArrow} alt="" />
-          </a>
-        </div>
-        <div className="takeout-contact__call">
-          <span>{translateLabel("PLACE YOUR ORDER FROM 5:00 PM VIA APPS OR CALL:")}</span>
-          <div>
-            <img src={takeoutPhone} alt="" />
-            <a href="tel:+84966783333">+84 966 783 333</a>
+          <div className="takeout-contact__pills">
+            <a className="takeout-contact__pill" href="#grab">
+              <span>{translateLabel("GRAB")}</span>
+              <ArrowUpRight size={16} strokeWidth={2} aria-hidden="true" />
+            </a>
+            <a className="takeout-contact__pill" href="#shopeefood">
+              <span>{translateLabel("SHOPEEFOOD")}</span>
+              <ArrowUpRight size={16} strokeWidth={2} aria-hidden="true" />
+            </a>
           </div>
+        </div>
+        <div className="takeout-contact__card takeout-contact__card--call">
+          <span className="takeout-contact__label">{translateLabel("PLACE YOUR ORDER FROM 5:00 PM VIA APPS OR CALL:")}</span>
+          <a className="takeout-contact__phone" href="tel:+84966783333">
+            <span className="takeout-contact__phone-icon" aria-hidden="true">
+              <Phone size={18} strokeWidth={2} />
+            </span>
+            <span>+84 966 783 333</span>
+          </a>
         </div>
       </section>
     </>

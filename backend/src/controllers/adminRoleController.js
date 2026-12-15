@@ -1,6 +1,6 @@
 import { getRawPool } from '../db.js';
 import sql from '../sql-driver.js';
-import { getIO } from '../socket.js';
+import { revokeUserRealtime } from '../socket.js';
 
 // GET /api/admin/roles
 export const getRoles = async (req, res) => {
@@ -295,13 +295,7 @@ export const assignUserRole = async (req, res) => {
 
             await transaction.commit();
 
-            // Emit force-logout to affected user
-            const io = req.app?.get('io') || getIO();
-            if (io) {
-                io.to(`user_${targetUserId}`).emit('auth:force_logout', {
-                    message: 'Your account role has been changed by an administrator. Please log in again.'
-                });
-            }
+            revokeUserRealtime(targetUserId, 'Your account role has changed. Please sign in again.');
 
             return res.json({
                 success: true,

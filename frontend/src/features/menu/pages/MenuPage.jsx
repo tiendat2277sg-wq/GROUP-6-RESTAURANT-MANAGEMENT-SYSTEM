@@ -272,6 +272,13 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
     window.location.href = '/#reserve';
   };
 
+  // Omakase sets are only orderable from a live Omakase counter session; in the public menu
+  // browser (and the recommendation / image-search panels) they are view-only.
+  const isOmakaseOrderBlocked = useCallback(
+    (dish) => dish?.categoryId === 'omakase' && !(hasActiveDiningSession && isOmakaseTable),
+    [hasActiveDiningSession, isOmakaseTable]
+  );
+
   const handleAddToCart = useCallback(
     (dish) => {
       if (dish?.categoryId === 'omakase' && !(hasActiveDiningSession && isOmakaseTable)) return;
@@ -422,6 +429,7 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
             <AIDishRecommendations
               recommendedDishes={baseDishes}
               canAddToCart={canAddToCart}
+              isDineInOnly={isOmakaseOrderBlocked}
               onAddToCart={handleAddToCart}
               onOpenVisualSearch={() => setIsVisualSearchOpen(true)}
               onPreviewImage={setPreviewDish}
@@ -433,6 +441,7 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
               menuDishes={baseDishes}
               onPreviewImage={setPreviewDish}
               canAddToCart={canAddToCart}
+              isDineInOnly={isOmakaseOrderBlocked}
               onAddToCart={handleAddToCart}
             />
 
@@ -475,7 +484,9 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
                     dishes={paginatedDishes}
                     layoutVariant={gridLayoutVariant}
                     onPreviewImage={setPreviewDish}
-                    canAddToCart={(selectedCategory !== 'omakase' || (hasActiveDiningSession && isOmakaseTable)) && canAddToCart}
+                    canAddToCart={canAddToCart}
+                    allowOmakaseSet={hasActiveDiningSession && isOmakaseTable}
+                    omakaseView={selectedCategory === 'omakase'}
                     onAddToCart={handleAddToCart}
                     cartFabRef={cartFabRef}
                     isCustomer={isCustomer}

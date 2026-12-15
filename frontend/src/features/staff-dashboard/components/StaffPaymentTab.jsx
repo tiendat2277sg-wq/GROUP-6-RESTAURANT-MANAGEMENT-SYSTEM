@@ -414,59 +414,38 @@ function StaffPaymentTab({
   };
 
   const handleConfirmCashPayment = async () => {
-    if (!selectedTableId || !bill?.order_id) return;
-
-    const originalTables = [...tables];
-    const originalBill = bill;
-    const originalSelectedTableId = selectedTableId;
-    const originalPendingCashTableIds = new Set(pendingCashTableIds);
-
-    setTables((prev) =>
-      prev.map((table) =>
-        table.table_id === Number(selectedTableId)
-          ? { ...table, table_status: "Cleaning", status: "cleaning" }
-          : table
-      )
-    );
-    setPendingCashTableIds((prev) => {
-      const next = new Set(prev);
-      next.delete(Number(selectedTableId));
-      return next;
-    });
-    setBill(null);
-    setSelectedTableId("");
-    setPromoCode("");
+    if (!selectedTableId || !bill?.order_id || busyKey) return;
 
     setBusyKey("confirm_cash");
     try {
       const res = await apiPost('/payments/staff-confirm-cash', {
-        orderId: originalBill.order_id,
-        tableId: Number(originalSelectedTableId)
+        orderId: bill.order_id,
       }, { headers: profileRequestHeaders(userId) });
 
-      if (res.success) {
-        showPaymentSuccess(originalBill);
+      if (!res.success) throw new Error(res.message || "Confirmation failed");
+      const paidTableIds = new Set((res.table_released ? res.table_ids : [selectedTableId]).map(Number));
+      setPendingCashTableIds(previous => new Set([...previous].filter(tableId => !paidTableIds.has(Number(tableId)))));
+      setBill(null);
+      setSelectedTableId("");
+      setPromoCode("");
+      if (res.table_released) {
+        setTables(previous => previous.map(table => paidTableIds.has(Number(table.table_id))
+          ? { ...table, table_status: "Cleaning", status: "cleaning" } : table));
+        showPaymentSuccess(bill);
         setCheckoutSuccess({
-          table_number: originalBill.table_number,
-          total_amount: originalBill.total_amount,
+          table_number: bill.table_number,
+          total_amount: bill.total_amount,
           change_given: 0
         });
         toast("Cash Payment Confirmed — table moved to Cleaning", "success");
-        onRefresh?.();
       } else {
-        setTables(originalTables);
-        setPendingCashTableIds(originalPendingCashTableIds);
-        setBill(originalBill);
-        setSelectedTableId(originalSelectedTableId);
-        toast(res.message || "Confirmation failed", "error");
-        setShouldShake(true);
-        setTimeout(() => setShouldShake(false), 500);
+        const message = language === "vi"
+          ? "Đã thu tiền hóa đơn này. Nhóm khách vẫn còn hóa đơn chưa thanh toán."
+          : "Cash recorded. The party still has an unpaid bill.";
+        toast(message, "success");
       }
+      onRefresh?.();
     } catch (error) {
-      setTables(originalTables);
-      setPendingCashTableIds(originalPendingCashTableIds);
-      setBill(originalBill);
-      setSelectedTableId(originalSelectedTableId);
       toast(error.message || "Network error", "error");
       setShouldShake(true);
       setTimeout(() => setShouldShake(false), 500);
@@ -477,14 +456,17 @@ function StaffPaymentTab({
 
   const handleVoidBill = async () => {
     if (!manager || !selectedTableId) return;
-    const confirmed = window.confirm(
-      "Void this table bill? Manager authorization required."
-    );
-    if (!confirmed) return;
+    const reason = (window.prompt(
+      "Reason for voiding this table bill? Manager authorization required."
+    ) || "").trim();
+    if (!reason) {
+      toast("A reason is required to void a bill.", "error");
+      return;
+    }
 
     setBusyKey("void");
     try {
-      await voidStaffBill(Number(selectedTableId), userId);
+      await voidStaffBill(Number(selectedTableId), userId, reason);
       toast("Bill voided and table session closed", "info");
       setTables((prev) =>
         prev.map((table) =>
@@ -760,9 +742,15 @@ function StaffPaymentTab({
                       <span>{translateLabel("Subtotal")}</span>
                       <span>{formatMoney(bill.subtotal)}</span>
                     </div>
+                    {Number(bill.cleaning_fee_percent) > 0 ? (
+                      <div className="staff-receipt__line">
+                        <span>{translateLabel("Cleaning fee (")}{bill.cleaning_fee_percent}%)</span>
+                        <span>{formatMoney(bill.cleaning_fee)}</span>
+                      </div>
+                    ) : null}
                     <div className="staff-receipt__line">
-                      <span>{translateLabel("Service Charge (")}{bill.service_charge_percent || 5}%)</span>
-                      <span>{formatMoney(bill.service_charge)}</span>
+                      <span>{translateLabel("VAT (")}{bill.vat_percent ?? 8}%)</span>
+                      <span>{formatMoney(bill.vat_amount ?? bill.service_charge)}</span>
                     </div>
                     {bill.discount_amount > 0 ? (
                       <div className="staff-receipt__line staff-receipt__line--discount">

@@ -424,10 +424,10 @@ export const updateEmployee = async (req, res) => {
 
             // Socket expulsion
             try {
-              const { getIO } = await import('../socket.js');
+              const { getIO, userRoom } = await import('../socket.js');
               const io = getIO();
               if (io) {
-                io.to(`room:user:${employee.user_id}`).emit('auth:session_revoked', {
+                io.to(userRoom(employee.user_id)).emit('auth:session_revoked', {
                   reason: 'Your system access has been revoked because your job role changed.',
                   code: 'ACCESS_REVOKED',
                 });
@@ -471,10 +471,10 @@ export const updateEmployee = async (req, res) => {
           userUpdates.push('session_revoked_at = SYSDATETIME()');
           // Socket expulsion
           try {
-            const { getIO } = await import('../socket.js');
+            const { getIO, userRoom } = await import('../socket.js');
             const io = getIO();
             if (io) {
-              io.to(`room:user:${newUserId}`).emit('auth:session_revoked', {
+              io.to(userRoom(newUserId)).emit('auth:session_revoked', {
                 reason: 'Your account has been deactivated by an administrator.',
                 code: 'ACCOUNT_DEACTIVATED',
               });
@@ -738,10 +738,10 @@ export const revokeSystemAccess = async (req, res) => {
 
     // Emit auth:session_revoked to the user's socket room
     try {
-      const { getIO } = await import('../socket.js');
+      const { getIO, userRoom } = await import('../socket.js');
       const io = getIO();
       if (io) {
-        io.to(`room:user:${linkedUserId}`).emit('auth:session_revoked', {
+        io.to(userRoom(linkedUserId)).emit('auth:session_revoked', {
           reason: 'Your system access has been revoked by an administrator.',
           code: 'ACCESS_REVOKED',
         });
@@ -923,10 +923,10 @@ export const deactivateEmployee = async (req, res) => {
     // Emit socket session revocation
     if (linkedUserId) {
       try {
-        const { getIO } = await import('../socket.js');
+        const { getIO, userRoom } = await import('../socket.js');
         const io = getIO();
         if (io) {
-          io.to(`room:user:${linkedUserId}`).emit('auth:session_revoked', {
+          io.to(userRoom(linkedUserId)).emit('auth:session_revoked', {
             reason: 'Your account has been deactivated by an administrator.',
             code: 'ACCOUNT_DEACTIVATED',
           });

@@ -12,12 +12,16 @@ import { getIO } from "../socket.js";
 export async function processPreordersToKds(reservationId, connection, staffUserId) {
     // 1. Idempotency Check: Prevent Duplicate Orders
     const [existingOrder] = await connection.query(
-        `SELECT TOP 1 order_id FROM dbo.Orders WHERE reservation_id = ? AND order_type = N'Preorder'`,
+        `SELECT TOP 1 o.order_id,
+                CASE WHEN EXISTS (SELECT 1 FROM dbo.OrderItems i WHERE i.order_id = o.order_id) THEN 1 ELSE 0 END AS has_items
+         FROM dbo.Orders o WITH (UPDLOCK, HOLDLOCK)
+         WHERE o.reservation_id = ? AND o.order_type = N'Preorder' AND o.order_status <> N'Cancelled'
+         ORDER BY o.order_id`,
         [reservationId]
     );
 
-    if (existingOrder && existingOrder.length > 0) {
-        return null; // Already processed
+    if (existingOrder[0]?.has_items) {
+        return null;
     }
 
     // 2. Fetch PreorderItems
@@ -34,7 +38,7 @@ export async function processPreordersToKds(reservationId, connection, staffUser
 
     // 3. Fetch Table Assigned to Reservation
     const [resRows] = await connection.query(
-        `SELECT TOP 1 rt.table_id, r.customer_id 
+        `SELECT TOP 1 rt.table_id, r.customer_id, r.final_total
          FROM dbo.Reservations r
          LEFT JOIN dbo.ReservationTables rt ON r.reservation_id = rt.reservation_id
          WHERE r.reservation_id = ?`,
@@ -43,6 +47,7 @@ export async function processPreordersToKds(reservationId, connection, staffUser
 
     const tableId = resRows?.[0]?.table_id || null;
     const customerId = resRows?.[0]?.customer_id || null;
+    const balance = Number(resRows?.[0]?.final_total) || 0;
 
     // We allow preorders to be sent even if table is unassigned yet. 
     // Staff can assign the table later.
@@ -57,7 +62,16 @@ export async function processPreordersToKds(reservationId, connection, staffUser
     }
 
     // 5. Insert Order
-    const [orderInsert] = await connection.query(
+    let orderId = existingOrder[0]?.order_id;
+    if (orderId) {
+        await connection.query(
+            `UPDATE dbo.Orders SET table_id = ?, created_by_staff_id = ?, order_status = N'Open',
+                subtotal = ?, total_amount = ?, amount_paid = 0, updated_at = SYSDATETIME()
+              WHERE order_id = ?`,
+            [tableId, staffUserId, totalAmount, balance, orderId]
+        );
+    } else {
+        const [orderInsert] = await connection.query(
         `DECLARE @OutputTbl TABLE (order_id INT);
          INSERT INTO dbo.Orders (
              reservation_id, table_id, customer_id, created_by_staff_id,
@@ -69,10 +83,10 @@ export async function processPreordersToKds(reservationId, connection, staffUser
              N'Preorder', N'Open', ?, ?, SYSDATETIME(), SYSDATETIME()
          );
          SELECT order_id FROM @OutputTbl;`,
-        [reservationId, tableId, customerId, staffUserId, totalAmount, totalAmount]
-    );
-
-    const orderId = orderInsert[0].order_id;
+        [reservationId, tableId, customerId, staffUserId, totalAmount, balance]
+        );
+        orderId = orderInsert[0].order_id;
+    }
     let itemCount = 0;
 
     // 6. Insert OrderItems & KitchenTickets

@@ -212,14 +212,17 @@ function StaffOrderTab({
 
   const handleVoid = async (item) => {
     if (!manager || !selectedTable) return;
-    const confirmed = window.confirm(
-      `Void "${item.dish_name}" from table ${selectedTable.table_number} bill?`
-    );
-    if (!confirmed) return;
+    const reason = (window.prompt(
+      `Reason for voiding "${item.dish_name}" from table ${selectedTable.table_number} bill?`
+    ) || "").trim();
+    if (!reason) {
+      toast("A reason is required to void an item.", "error");
+      return;
+    }
 
     setBusyKey(`void-${item.order_item_id}`);
     try {
-      await voidStaffOrderItem(item.order_item_id, userId);
+      await voidStaffOrderItem(item.order_item_id, userId, reason);
       patchTableItems(selectedTable.table_id, (items) =>
         items.filter((row) => row.order_item_id !== item.order_item_id)
       );

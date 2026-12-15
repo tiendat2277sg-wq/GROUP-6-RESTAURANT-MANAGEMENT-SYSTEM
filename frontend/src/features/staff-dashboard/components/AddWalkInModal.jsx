@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { LayoutGrid, X, Check, ChevronRight } from "lucide-react";
 import TableBoard from "@/features/reservations/components/choose-table/TableBoard.jsx";
 import { createWalkInReservation } from "../services/staffApi.js";
+import { isValidVietnamPhone } from "@/features/auth/utils/authHelpers.js";
 import { formatTimeForInput, getDefaultErtDurationMin } from "../utils/ertConfig.js";
 import "../styles/AddWalkInModal.css";
 
@@ -65,8 +66,8 @@ function validate(fields) {
   if (!fields.contact_name?.trim() || fields.contact_name.trim().length < 2) {
     errors.contact_name = "Full name is required (at least 2 characters).";
   }
-  if (fields.contact_phone?.trim() && fields.contact_phone.trim().length < 8) {
-    errors.contact_phone = "Please enter a valid phone number.";
+  if (fields.contact_phone?.trim() && !isValidVietnamPhone(fields.contact_phone)) {
+    errors.contact_phone = "Enter a valid 10-digit phone number.";
   }
   if (fields.contact_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.contact_email.trim())) {
     errors.contact_email = "Please enter a valid email address.";

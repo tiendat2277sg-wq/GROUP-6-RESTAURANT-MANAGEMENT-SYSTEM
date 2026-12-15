@@ -5,7 +5,7 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
  * PIN is entered during creation/edit but never displayed again after save.
  */
 import { useEffect, useState, useCallback } from "react";
-import { getKdsDevices, createKdsDevice, updateKdsDevice, deleteKdsDevice } from "@/features/manager-dashboard/services/managerApi.js";
+import { getKdsDevices, createKdsDevice, updateKdsDevice, deleteKdsDevice, purgeKdsDevice } from "@/features/manager-dashboard/services/managerApi.js";
 
 // ── Small UI primitives (inline to avoid coupling to manager-specific ManagerUI) ─
 const Card = ({ children, style }) => (
@@ -179,6 +179,20 @@ export default function KdsDeviceManager({ toast }) {
     }
   };
 
+  const handlePurge = async (device) => {
+    if (!window.confirm(`Delete "${device.device_name}" permanently? This cannot be undone.`)) return;
+    setSaving(true);
+    try {
+      await purgeKdsDevice(device.device_id);
+      toast?.({ type: "success", message: `"${device.device_name}" deleted.` });
+      await load();
+    } catch (err) {
+      toast?.({ type: "error", message: err.message || "Delete failed." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const fmtDate = (d) => d ? new Date(d).toLocaleString("vi-VN") : "—";
 
   return (
@@ -237,6 +251,7 @@ export default function KdsDeviceManager({ toast }) {
                   {!device.is_active && (
                     <Btn variant="success" onClick={() => updateKdsDevice(device.device_id, { is_active: true }).then(load)}>{translateLabel("Reactivate")}</Btn>
                   )}
+                  <Btn variant="danger" onClick={() => handlePurge(device)} disabled={saving}>{translateLabel("Delete")}</Btn>
                 </div>
               </div>
             </Card>

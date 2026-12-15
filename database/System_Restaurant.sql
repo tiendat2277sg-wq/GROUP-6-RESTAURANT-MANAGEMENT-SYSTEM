@@ -15,55 +15,12 @@ GO
 USE [System_Restaurant];
 GO
 
--- SAFETY GUARD ---------------------------------------------------------------
--- This is a destructive master rebuild, not an incremental seed.  Running it
--- directly against an already-initialised database used to re-run demo rows
--- with fixed identity values and produced duplicate Reservations/Orders after
--- a partial execution.  The supported rebuild command clears tables first:
---   npm run db:init:prod   (or npm run db:init:local)
--- For an existing demo database, use the targeted seed/sync scripts instead.
-IF OBJECT_ID(N'dbo.UserAccounts', N'U') IS NOT NULL
+-- The master schema only creates a new database. Use migrations for existing data.
+IF EXISTS (SELECT 1 FROM sys.tables WHERE is_ms_shipped = 0)
 BEGIN
-    RAISERROR(
-        N'System_Restaurant.sql was stopped: an existing database was detected. Use npm run db:init:prod for a deliberate rebuild; do not execute this master file as an incremental seed.',
-        16,
-        1
-    );
+    RAISERROR(N'An existing database was detected. Use the incremental migrations.', 16, 1);
     SET NOEXEC ON;
 END
-GO
-
--- ============================================================================
--- 0. CLEANUP: DYNAMICALLY WIPE ALL FOREIGN KEYS, TABLES AND FUNCTIONS
--- ============================================================================
--- 0.1. Drop all Foreign Key Constraints first
-DECLARE @drop_fks NVARCHAR(MAX) = N'';
-SELECT @drop_fks += N'ALTER TABLE ' + QUOTENAME(tc.TABLE_SCHEMA) + N'.' + QUOTENAME(tc.TABLE_NAME) 
-                  + N' DROP CONSTRAINT ' + QUOTENAME(rc.CONSTRAINT_NAME) + N';' + CHAR(13)
-FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS rc
-JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc ON rc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME;
-
-IF @drop_fks <> N'' EXEC sp_executesql @drop_fks;
-GO
-
--- 0.2. Drop all Tables dynamically (avoids listing them manually and missing new ones)
-DECLARE @drop_tables NVARCHAR(MAX) = N'';
-SELECT @drop_tables += N'DROP TABLE ' + QUOTENAME(TABLE_SCHEMA) + N'.' + QUOTENAME(TABLE_NAME) + N';' + CHAR(13)
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_TYPE = 'BASE TABLE';
-
-IF @drop_tables <> N'' EXEC sp_executesql @drop_tables;
-GO
-
--- 0.3. Drop the fn_HasPendingRequest function dynamically if it still exists
-IF OBJECT_ID('dbo.fn_HasPendingRequest', 'FN') IS NOT NULL
-    DROP FUNCTION dbo.fn_HasPendingRequest;
-GO
-IF OBJECT_ID('dbo.fn_HasPendingRequest', 'TF') IS NOT NULL
-    DROP FUNCTION dbo.fn_HasPendingRequest;
-GO
-
-
 GO
 
 -- ============================================================================
@@ -619,6 +576,7 @@ CREATE TABLE dbo.KitchenDevices (
     -- Multi-station routing: JSON array e.g. '[1,3]'. NULL = catch-all (all categories).
     station_category_ids NVARCHAR(500) NULL,
     is_active            BIT NOT NULL CONSTRAINT DF_KitchenDevices_is_active DEFAULT 1,
+    session_version      INT NOT NULL CONSTRAINT DF_KitchenDevices_session_version DEFAULT 0,
     pin_fail_count       TINYINT NOT NULL CONSTRAINT DF_KitchenDevices_fail_count DEFAULT 0,
     pin_locked_until     DATETIME2(0) NULL,
     created_by           INT NOT NULL,
@@ -953,6 +911,7 @@ CREATE INDEX IX_Dishes_category_available ON dbo.Dishes(category_id, is_availabl
 CREATE INDEX IX_Dishes_preorder_available ON dbo.Dishes(allow_preorder, is_available, preorder_sort);
 CREATE INDEX IX_Reservations_start_status ON dbo.Reservations(reservation_start_at, reservation_status);
 CREATE INDEX IX_Reservations_customer ON dbo.Reservations(customer_id);
+CREATE UNIQUE INDEX UX_Reservations_order_code ON dbo.Reservations(order_code) WHERE order_code IS NOT NULL;
 CREATE INDEX IX_PreorderItems_reservation ON dbo.PreorderItems(reservation_id);
 CREATE INDEX IX_QROrderSessions_table_status ON dbo.QROrderSessions(table_id, session_status);
 CREATE INDEX IX_QROrderSessions_TableStatusGenerated ON dbo.QROrderSessions (table_id, session_status, generated_at DESC) INCLUDE (reservation_id, customer_id, expires_at);
@@ -1275,7 +1234,7 @@ INSERT INTO dbo.RestaurantAreas (area_id, area_name, area_type, description) VAL
 (8, N'Wine Bar', N'Bar', N'Counter seating for wine tasting'),
 (9, N'Event Corner', N'Regular', N'Flexible space for events'),
 (10, N'Rooftop Terrace', N'Outdoor', N'Outdoor open-air seating'),
-(11, N'Omakase Area', N'Bar', N'Dedicated chef counter. Omakase sets are booked in advance; counter orders are limited to drinks and desserts.');
+(11, N'Omakase Area', N'Bar', N'Dedicated chef counter. Omakase sets may be booked in advance or ordered at the counter with drinks and desserts.');
 SET IDENTITY_INSERT dbo.RestaurantAreas OFF;
 GO
 
@@ -1326,11 +1285,15 @@ VALUES
 (30, 6, N'K-03', 4, N'Available', N'Standard', N'qr-k-03', 1),
 (31, 6, N'K-04', 4, N'Available', N'Standard', N'qr-k-04', 1),
 
--- Area 11: Omakase counter (4 dedicated two-seat places)
-(32, 11, N'OMK-01', 2, N'Available', N'Premium', N'qr-omk-01', 1),
-(33, 11, N'OMK-02', 2, N'Available', N'Premium', N'qr-omk-02', 1),
-(34, 11, N'OMK-03', 2, N'Available', N'Premium', N'qr-omk-03', 1),
-(35, 11, N'OMK-04', 2, N'Available', N'Premium', N'qr-omk-04', 1);
+-- Area 11: Omakase counter (eight single seats)
+(32, 11, N'OMK-01', 1, N'Available', N'Premium', N'qr-omk-01', 1),
+(33, 11, N'OMK-02', 1, N'Available', N'Premium', N'qr-omk-02', 1),
+(34, 11, N'OMK-03', 1, N'Available', N'Premium', N'qr-omk-03', 1),
+(35, 11, N'OMK-04', 1, N'Available', N'Premium', N'qr-omk-04', 1),
+(36, 11, N'OMK-05', 1, N'Available', N'Premium', N'qr-omk-05', 1),
+(37, 11, N'OMK-06', 1, N'Available', N'Premium', N'qr-omk-06', 1),
+(38, 11, N'OMK-07', 1, N'Available', N'Premium', N'qr-omk-07', 1),
+(39, 11, N'OMK-08', 1, N'Available', N'Premium', N'qr-omk-08', 1);
 SET IDENTITY_INSERT dbo.RestaurantTables OFF;
 GO
 
@@ -1405,7 +1368,7 @@ GO
 --           dashboard, charts and tables look populated.
 --           ~60 rows total, runs in < 2 seconds.
 --
--- USAGE   : Called automatically by `npm run db:init:prod`
+-- USAGE   : Included by `npm run db:init` for a new local database.
 --           DO NOT run this on local — use `npm run db:init:local` instead.
 -- ============================================================================
 
@@ -2629,17 +2592,24 @@ INSERT dbo.RestaurantAreas (area_name, area_type, description, is_active, create
   (N'Premium Area', N'VIP', N'Premium dining tables.', 1, @SeedStart, @SeedStart),
   (N'Private Room', N'Private', N'Private rooms for groups and events.', 1, @SeedStart, @SeedStart),
   (N'Standard Area', N'Regular', N'Main dining room.', 1, @SeedStart, @SeedStart),
-  (N'Omakase Area', N'Bar', N'Dedicated chef counter. Omakase sets are booked in advance; counter orders are limited to drinks and desserts.', 1, @SeedStart, @SeedStart);
+  (N'Omakase Area', N'Bar', N'Dedicated chef counter. Omakase sets may be booked in advance or ordered at the counter with drinks and desserts.', 1, @SeedStart, @SeedStart);
 
 DECLARE @FinalLayout TABLE (area_name NVARCHAR(80), table_number NVARCHAR(20), capacity TINYINT, price_tier NVARCHAR(20), x SMALLINT, y SMALLINT);
 INSERT @FinalLayout VALUES
  (N'Kitchen View',N'K01',2,N'Standard',80,80),(N'Kitchen View',N'K02',4,N'Standard',180,80),(N'Kitchen View',N'K03',4,N'Standard',280,80),(N'Kitchen View',N'K04',6,N'Premium',380,80),
- (N'Omakase Area',N'OMK-01',2,N'Premium',755,815),(N'Omakase Area',N'OMK-02',2,N'Premium',830,815),(N'Omakase Area',N'OMK-03',2,N'Premium',905,815),(N'Omakase Area',N'OMK-04',2,N'Premium',980,815),
+ (N'Omakase Area',N'OMK-01',1,N'Premium',815,772),
+ (N'Omakase Area',N'OMK-02',1,N'Premium',860,772),
+ (N'Omakase Area',N'OMK-03',1,N'Premium',905,772),
+ (N'Omakase Area',N'OMK-04',1,N'Premium',952,820),
+ (N'Omakase Area',N'OMK-05',1,N'Premium',905,868),
+ (N'Omakase Area',N'OMK-06',1,N'Premium',860,868),
+ (N'Omakase Area',N'OMK-07',1,N'Premium',815,868),
+ (N'Omakase Area',N'OMK-08',1,N'Premium',768,820),
  (N'Premium Area',N'P01',2,N'Premium',80,220),(N'Premium Area',N'P02',4,N'Premium',180,220),(N'Premium Area',N'P03',4,N'Premium',280,220),(N'Premium Area',N'P04',6,N'VIP',380,220),
  (N'Private Room',N'R01',6,N'VIP',80,360),(N'Private Room',N'R02',8,N'VIP',220,360),(N'Private Room',N'R03',10,N'VIP',380,360),
  (N'Standard Area',N'S01',2,N'Standard',80,500),(N'Standard Area',N'S02',4,N'Standard',180,500),(N'Standard Area',N'S03',4,N'Standard',280,500),(N'Standard Area',N'S04',6,N'Standard',380,500),(N'Standard Area',N'S05',8,N'Premium',480,500);
-INSERT dbo.RestaurantTables (area_id,table_number,capacity,table_status,price_tier,static_qr_code,position_x,position_y,created_at,updated_at)
-SELECT a.area_id,l.table_number,l.capacity,N'Available',l.price_tier,N'RES-SEED-'+l.table_number,l.x,l.y,@SeedStart,@SeedStart FROM @FinalLayout l JOIN dbo.RestaurantAreas a ON a.area_name=l.area_name;
+INSERT dbo.RestaurantTables (area_id,table_number,capacity,table_status,price_tier,static_qr_code,position_x,position_y,is_counter,created_at,updated_at)
+SELECT a.area_id,l.table_number,l.capacity,N'Available',l.price_tier,N'RES-SEED-'+l.table_number,l.x,l.y,CASE WHEN l.area_name=N'Omakase Area' THEN 1 ELSE 0 END,@SeedStart,@SeedStart FROM @FinalLayout l JOIN dbo.RestaurantAreas a ON a.area_name=l.area_name;
 
 INSERT dbo.MenuCategories(category_name,display_order,is_active,created_at,updated_at) VALUES
  (N'Appetizers',1,1,@SeedStart,@SeedStart),(N'Signature Mains',2,1,@SeedStart,@SeedStart),(N'Seafood',3,1,@SeedStart,@SeedStart),(N'Grill',4,1,@SeedStart,@SeedStart),(N'Noodles and Rice',5,1,@SeedStart,@SeedStart),(N'Desserts',6,1,@SeedStart,@SeedStart),(N'Beverages',7,1,@SeedStart,@SeedStart),(N'Wine and Cocktails',8,1,@SeedStart,@SeedStart),(N'Chef''s Set Menu',9,1,@SeedStart,@SeedStart);
@@ -2835,4 +2805,9 @@ FROM (VALUES
 JOIN dbo.MenuCategories AS c ON c.category_name = s.category_name
 WHERE NOT EXISTS (SELECT 1 FROM dbo.Dishes WITH (UPDLOCK, HOLDLOCK) WHERE dish_name = s.name);
 COMMIT TRANSACTION;
+
+-- Give seeded physical table QR codes an unguessable value.
+UPDATE dbo.RestaurantTables SET static_qr_code = CONVERT(varchar(64), CRYPT_GEN_RANDOM(32), 2)
+WHERE static_qr_code IS NOT NULL;
+
 GO

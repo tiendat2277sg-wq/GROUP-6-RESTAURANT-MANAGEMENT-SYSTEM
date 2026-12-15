@@ -5,7 +5,7 @@ import { createError } from '../middleware/errorHandler.js';
 import { getCustomerBalance } from '../services/loyaltyService.js';
 
 import { RESERVATION_STATUS } from '../constants/reservationStatus.js';
-import { assertItemsAllowedForTables, PolicyError, sendPolicyError } from '../utils/areaDishPolicy.js';
+import { assertItemsAllowedForTables, isOmakaseAreaName, PolicyError, sendPolicyError } from '../utils/areaDishPolicy.js';
 
 export async function submitReservation(req, res, next) {
   try {
@@ -178,11 +178,16 @@ export async function submitReservation(req, res, next) {
 
       if (finalTableId) {
         const tRows = await tx(
-          `SELECT table_id FROM dbo.RestaurantTables WHERE table_id = @Tid`,
+          `SELECT t.table_id, a.area_name
+           FROM dbo.RestaurantTables t JOIN dbo.RestaurantAreas a ON a.area_id = t.area_id
+           WHERE t.table_id = @Tid`,
           { Tid: finalTableId }
         );
         if (tRows.length === 0) {
           throw createError(400, `Table ID ${finalTableId} does not exist.`);
+        }
+        if (isOmakaseAreaName(tRows[0].area_name) && guestNum !== 1) {
+          throw createError(400, 'Select one Omakase seat per guest using the reservation floor plan.');
         }
         await tx(
           `INSERT INTO dbo.ReservationTables

@@ -9,6 +9,7 @@ import {
   createDevice,
   updateDevice,
   deleteDevice,
+  purgeDevice,
 } from '../controllers/kdsController.js';
 
 const router = express.Router();
@@ -25,5 +26,7 @@ router.post('/', createDevice);
 // DELETE /api/admin/kds-devices/:id — soft-delete (real-time revocation)
 router.patch('/:id', updateDevice);
 router.delete('/:id', deleteDevice);
+// DELETE /api/admin/kds-devices/:id/permanent — delete the device row for good
+router.delete('/:id/permanent', purgeDevice);
 
 export default router;

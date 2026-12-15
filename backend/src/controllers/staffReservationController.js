@@ -1,13 +1,12 @@
 import pool, { getRawPool } from "../db.js";
-import { assertItemsAllowedForTables, assertSameSeatingKind, PolicyError, sendPolicyError } from "../utils/areaDishPolicy.js";
+import { assertItemsAllowedForTables, assertSameSeatingKind, isOmakaseAreaName, PolicyError, sendPolicyError } from "../utils/areaDishPolicy.js";
 import sql from '../sql-driver.js';
 import { getIO } from "../socket.js";
 import { sendBookingCheckedInEmail, sendBookingRejectedEmail } from "../email.js";
 import { processPreordersToKds } from "../services/kdsIntegrationService.js";
-import { RESERVATION_STATUS } from '../constants/reservationStatus.js';
-import { openOccupancySession, openOccupancySessionDirect } from '../services/tableReleaseService.js';
+import { CHECK_IN_WINDOW_SQL, RESERVATION_DEPOSIT_PAID_SQL, RESERVATION_STATUS } from '../constants/reservationStatus.js';
+import { openOccupancySession } from '../services/tableReleaseService.js';
 import { getDefaultErtDurationMin } from '../constants/ertConfig.js';
-import { sweepTableAssignmentFinalization } from "../services/tableAssignmentFinalizer.js";
 import {
   appendPreferredTableTags,
   parsePreferredTableTags,
@@ -82,6 +81,10 @@ export const createWalkInReservation = async (req, res) => {
     }
     const tableRows = tableCheck.recordset;
     const tableRow = tableRows[0];
+    if (tableRows.every((row) => isOmakaseAreaName(row.area_name)) && tableRows.length !== parsedGuestCount) {
+      await transaction.rollback();
+      return res.status(400).json({ success: false, message: "Select exactly one Omakase seat per guest." });
+    }
     const unavailable = tableRows.find((row) => row.table_status !== 'Available');
     if (unavailable) {
       await transaction.rollback();
@@ -337,7 +340,6 @@ export const createWalkInReservation = async (req, res) => {
 // if the staff member has no schedule today, zero rows are returned — no data
 // leaks to unscheduled staff members.
 // ──────────────────────────────────────────────────────────────────────────────
-import { sweepNoShows } from "../services/noShowSweeper.js";
 
 function enrichAssignmentFields(row) {
   const parsed = parsePreferredTableTags(row.special_request);
@@ -367,10 +369,6 @@ export const getTodayShiftReservations = async (req, res) => {
   }
 
   try {
-    // Automatically sweep expired Await Check-in reservations to No Show before returning list
-    await sweepNoShows().catch((err) => console.error("[getTodayShiftReservations] Auto sweep failed:", err.message));
-    await sweepTableAssignmentFinalization().catch((err) => console.error("[getTodayShiftReservations] Assignment sweep failed:", err.message));
-
     const { page = 1, limit = 20, search = "", status = "all" } = req.query;
     const pageNum = parseInt(page, 10) || 1;
     const limitNum = parseInt(limit, 10) || 20;
@@ -417,18 +415,17 @@ export const getTodayShiftReservations = async (req, res) => {
     const whereClause = whereConditions.join(" AND ");
 
     // Count Total
-    const [countRows] = await pool.query(
+    const countPromise = pool.query(
       `SELECT COUNT(DISTINCT r.reservation_id) AS totalCount
        FROM dbo.Reservations r
        LEFT JOIN dbo.UserAccounts ua ON r.customer_id = ua.user_id
        WHERE ${whereClause}`,
       queryParams
     );
-    const totalCount = countRows[0]?.totalCount || 0;
-    const totalPages = Math.ceil(totalCount / limitNum);
+    countPromise.catch(() => {});
 
-    // Fetch Page
-    const [rows] = await pool.query(
+    // Fetch Page (runs concurrently with the count)
+    const rowsPromise = pool.query(
       `SELECT
                 r.reservation_id,
                 COALESCE(ua.full_name, r.contact_name, N'Guest') AS customer_name,
@@ -483,6 +480,11 @@ export const getTodayShiftReservations = async (req, res) => {
              FETCH NEXT ? ROWS ONLY`,
       [...queryParams, offset, limitNum]
     );
+    rowsPromise.catch(() => {});
+
+    const [[countRows], [rows]] = await Promise.all([countPromise, rowsPromise]);
+    const totalCount = countRows[0]?.totalCount || 0;
+    const totalPages = Math.ceil(totalCount / limitNum);
 
     return res.json({
       success: true,
@@ -533,13 +535,23 @@ export const assignTable = async (req, res) => {
       }
 
       const reservationCheck = await request.query(`
-        SELECT TOP 1 special_request
-        FROM dbo.Reservations
+        SELECT TOP 1 special_request, r.reservation_status,
+          CASE WHEN ${CHECK_IN_WINDOW_SQL} THEN 1 ELSE 0 END AS check_in_open,
+          CASE WHEN ${RESERVATION_DEPOSIT_PAID_SQL} THEN 1 ELSE 0 END AS deposit_paid
+        FROM dbo.Reservations r WITH (UPDLOCK, ROWLOCK)
         WHERE reservation_id = @id
       `);
       if (!reservationCheck.recordset.length) {
         await transaction.rollback();
         return res.status(404).json({ success: false, message: "Reservation not found." });
+      }
+      if (reservationCheck.recordset[0].reservation_status !== RESERVATION_STATUS.AWAIT_CHECK_IN || !reservationCheck.recordset[0].deposit_paid) {
+        await transaction.rollback();
+        return res.status(409).json({ success: false, message: "The reservation must have a paid deposit before seating." });
+      }
+      if (!reservationCheck.recordset[0].check_in_open) {
+        await transaction.rollback();
+        return res.status(409).json({ success: false, code: "CHECK_IN_OUTSIDE_WINDOW", message: "Check-in is outside the reservation arrival window." });
       }
 
       const tableNumberRows = await request.query(`
@@ -677,9 +689,11 @@ export const assignTable = async (req, res) => {
           itemReq.input('notes', sql.NVarChar(255), item.notes || '');
           
           const createOrderItemRes = await itemReq.query(`
+            DECLARE @insertedItems TABLE (order_item_id int);
             INSERT INTO dbo.OrderItems (order_id, dish_id, quantity, unit_price, item_status, notes)
-            OUTPUT INSERTED.order_item_id
-            VALUES (@newOrderId, @dishId, @qty, @price, N'Sent To Kitchen', @notes)
+            OUTPUT INSERTED.order_item_id INTO @insertedItems
+            VALUES (@newOrderId, @dishId, @qty, @price, N'Sent To Kitchen', @notes);
+            SELECT order_item_id FROM @insertedItems;
           `);
           const newOrderItemId = createOrderItemRes.recordset[0].order_item_id;
 
@@ -1207,8 +1221,10 @@ export const staffCheckIn = async (req, res) => {
       // Ensure reservation exists and is ready for check-in
       const [resRows] = await connection.query(
         `SELECT customer_id, reservation_status, reservation_start_at, reservation_end_at, guest_count,
+                CASE WHEN ${CHECK_IN_WINDOW_SQL} THEN 1 ELSE 0 END AS check_in_open,
+                CASE WHEN ${RESERVATION_DEPOSIT_PAID_SQL} THEN 1 ELSE 0 END AS deposit_paid,
                 table_ids = STUFF((SELECT ',' + CAST(table_id AS VARCHAR) FROM dbo.ReservationTables WHERE reservation_id = r.reservation_id FOR XML PATH('')), 1, 1, '')
-         FROM dbo.Reservations r
+         FROM dbo.Reservations r WITH (UPDLOCK, ROWLOCK)
          WHERE r.reservation_id = ?`,
         [reservationId]
       );
@@ -1222,10 +1238,15 @@ export const staffCheckIn = async (req, res) => {
       const reservation = resRows[0];
 
       const allowedFrom = [RESERVATION_STATUS.CONFIRMED, RESERVATION_STATUS.AWAIT_CHECK_IN, RESERVATION_STATUS.RESERVED];
-      if (!allowedFrom.includes(reservation.reservation_status)) {
+      if (!allowedFrom.includes(reservation.reservation_status) || !reservation.deposit_paid) {
         await connection.rollback();
         connection.release();
-        return res.status(400).json({ success: false, message: `Cannot check-in from status: ${reservation.reservation_status}` });
+        return res.status(409).json({ success: false, message: "The reservation must have a paid deposit before seating." });
+      }
+      if (!reservation.check_in_open) {
+        await connection.rollback();
+        connection.release();
+        return res.status(409).json({ success: false, code: "CHECK_IN_OUTSIDE_WINDOW", message: "Check-in is outside the reservation arrival window." });
       }
 
       let tableIdList = [];
@@ -1321,18 +1342,15 @@ export const staffCheckIn = async (req, res) => {
       const checkInNow = new Date();
 
       for (const tId of tableIdList) {
-        try {
-          await openOccupancySessionDirect({
-            tableId: tId,
-            reservationId,
-            orderId: null,
-            guestCount: reservation.guest_count || 1,
-            inputDurationMin,
-            checkInAt: checkInNow,
-          });
-        } catch (sessErr) {
-          console.warn(`[checkIn] openOccupancySessionDirect for table ${tId} failed (non-fatal):`, sessErr.message);
-        }
+        await openOccupancySession({
+          transaction: connection,
+          tableId: tId,
+          reservationId,
+          orderId: null,
+          guestCount: reservation.guest_count || 1,
+          inputDurationMin,
+          checkInAt: checkInNow,
+        });
       }
 
 

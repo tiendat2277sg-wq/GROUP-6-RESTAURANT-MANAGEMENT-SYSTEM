@@ -16,6 +16,7 @@ import {
   getReservationSettings,
   getAvailability,
 } from "../services/reservationApi.js";
+import { MAX_ONLINE_RESERVATION_GUESTS } from "../../../../../shared/reservationDeposit.js";
 import { createPreSaveReservation } from "../services/reservationPreSaveApi.js";
 import { useSocket } from "@/core/socket/SocketContext.jsx";
 import { pruneCartForSeating, seatingKind, maxTablesForParty } from "../utils/omakasePolicy.js";
@@ -101,11 +102,6 @@ function ReservationPage({
     }
   });
   const [tables, setTables] = useState([]);
-  const [tableAssignmentInfo, setTableAssignmentInfo] = useState({
-    status: "Preferred",
-    message: "",
-    confirmedWindowHours: 3,
-  });
   const availabilityRefreshTimerRef = useRef(null);
   const [availabilityRefreshKey, setAvailabilityRefreshKey] = useState(0);
   
@@ -170,8 +166,8 @@ function ReservationPage({
     if (stored) {
       try {
         const parsed = JSON.parse(stored);
-        const elapsed = Math.floor((Date.now() - parsed.createdAt) / 1000);
-        if (elapsed < 15 * 60) {
+        const deadline = parsed.payment_hold_expires_at ?? parsed.createdAt + DEPOSIT_HOLD_MINUTES * 60_000;
+        if (Date.now() < deadline) {
           return parsed;
         } else {
           localStorage.removeItem("phurai_pending_reservation");
@@ -206,20 +202,27 @@ function ReservationPage({
   });
 
   useEffect(() => {
-    if (promoCode) {
+    if (!isAuthenticated) {
+      setPromoCode("");
+      setPromoDiscount(null);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (isAuthenticated && promoCode) {
       localStorage.setItem("phurai_applied_promo", promoCode);
     } else {
       localStorage.removeItem("phurai_applied_promo");
     }
-  }, [promoCode]);
+  }, [isAuthenticated, promoCode]);
 
   useEffect(() => {
-    if (promoDiscount) {
+    if (isAuthenticated && promoDiscount) {
       localStorage.setItem("phurai_applied_promo_discount", JSON.stringify(promoDiscount));
     } else {
       localStorage.removeItem("phurai_applied_promo_discount");
     }
-  }, [promoDiscount]);
+  }, [isAuthenticated, promoDiscount]);
 
   useEffect(() => {
     localStorage.setItem("phurai_reservation_form", JSON.stringify(form));
@@ -305,8 +308,8 @@ function ReservationPage({
     if (stored) {
       try {
         const parsed = JSON.parse(stored);
-        const elapsed = Math.floor((Date.now() - parsed.createdAt) / 1000);
-        if (elapsed < 15 * 60) {
+        const deadline = parsed.payment_hold_expires_at ?? parsed.createdAt + DEPOSIT_HOLD_MINUTES * 60_000;
+        if (Date.now() < deadline) {
           activePending = parsed;
         } else {
           localStorage.removeItem("phurai_pending_reservation");
@@ -408,7 +411,7 @@ function ReservationPage({
           setSettings({
             open_time: "10:00",
             close_time: "22:00",
-            max_guests: 12,
+            max_guests: MAX_ONLINE_RESERVATION_GUESTS,
             cancel_deadline_h: 2,
           });
         }
@@ -496,11 +499,6 @@ function ReservationPage({
           if (!active) return;
           const nextTables = res?.tables || [];
           setTables(nextTables);
-          setTableAssignmentInfo({
-            status: res?.table_assignment_status || res?.tableAssignmentMode || "Preferred",
-            message: res?.assignmentMessage || "",
-            confirmedWindowHours: res?.confirmedAssignmentWindowHours || 3,
-          });
           setSelectedTableIds((previous) => {
             const next = previous.filter((id) => {
               const table = nextTables.find((x) => String(x.table_id) === String(id));
@@ -604,7 +602,7 @@ function ReservationPage({
           quantity: item.quantity,
           customization_requests: item.note || ""
         })),
-        promo_code: promoCode
+        promo_code: isAuthenticated ? promoCode : undefined
       };
 
       const res = await createPreSaveReservation(payload, activeCustomerId);
@@ -802,7 +800,6 @@ function ReservationPage({
                       form={form}
                       setField={setField}
                       selectedTables={selectedTables}
-                      tableAssignmentInfo={tableAssignmentInfo}
                       isKitchenView={isKitchenView}
                       error={error}
                       submitting={submitting}
@@ -813,9 +810,10 @@ function ReservationPage({
                       setPreorderItems={setPreorderItems}
                       preorderTotal={preorderTotal}
                       setPreorderTotal={setPreorderTotal}
-                      promoCode={promoCode}
+                      isAuthenticated={isAuthenticated}
+                      promoCode={isAuthenticated ? promoCode : ""}
                       setPromoCode={setPromoCode}
-                      promoDiscount={promoDiscount}
+                      promoDiscount={isAuthenticated ? promoDiscount : null}
                       setPromoDiscount={setPromoDiscount}
                       currentUser={currentUser}
                     />
@@ -870,3 +868,4 @@ function ReservationPage({
 }
 
 export default ReservationPage;
+import { DEPOSIT_HOLD_MINUTES } from "../../../../../shared/reservationDeposit.js";

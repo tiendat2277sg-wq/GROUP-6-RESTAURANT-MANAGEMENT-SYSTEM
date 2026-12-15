@@ -374,7 +374,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [confirmDialog, setConfirmDialog] = useState(null);
-  const isTargetLate = useGracePeriod(confirmDialog?.target?.reservation_start_at, confirmDialog?.target?.no_show_grace_minutes || 20);
+  const isTargetLate = useGracePeriod(confirmDialog?.target?.reservation_start_at, confirmDialog?.target?.no_show_grace_minutes || 15);
   const [editReservation, setEditReservation] = useState(null);
   const [checkedInIds, setCheckedInIds] = useState(new Set());
   const [rejectedIds, setRejectedIds] = useState(new Set());
@@ -809,7 +809,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
     const resId = confirmDialog.target.reservation_id || confirmDialog.target.id;
     setActionSubmitting(true);
     try {
-      const resp = await fetch(`/api/staff/reservation-requests/${resId}/resolve`, {
+      const resp = await fetch(`/api/staff/reservations/${resId}/resolve-change`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -833,7 +833,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
     const reason = confirmDialog.reason?.trim() || "Rejected by Staff";
     setActionSubmitting(true);
     try {
-      const resp = await fetch(`/api/staff/reservation-requests/${resId}/resolve`, {
+      const resp = await fetch(`/api/staff/reservations/${resId}/resolve-change`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

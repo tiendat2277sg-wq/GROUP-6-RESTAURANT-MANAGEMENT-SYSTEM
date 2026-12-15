@@ -89,6 +89,11 @@ function Footer() {
     };
   }, []);
 
+  const sessionParts = String(settings.hours_mon_thu || "").split("·").map((x) => x.trim()).filter(Boolean);
+  const sessions = sessionParts.length === 2 && sessionParts.every((p) => /^\d{1,2}:\d{2}/.test(p))
+    ? sessionParts
+    : ["10:00 — 15:00", "17:00 — 22:00"];
+
   const isClosed = (dayName) => {
     if (!settings.closed_days) return false;
     return settings.closed_days.toLowerCase().includes(dayName.toLowerCase());
@@ -148,11 +153,11 @@ function Footer() {
           <dl className="phurai-footer__hours">
             <div>
               <dt>{translateLabel("Mỗi ngày")}</dt>
-              <dd>{translateLabel("Trưa")} 10:00 — 15:00</dd>
+              <dd>{translateLabel("Trưa")} {sessions[0]}</dd>
             </div>
             <div>
               <dt>&nbsp;</dt>
-              <dd>{translateLabel("Tối")} 17:00 — 22:00</dd>
+              <dd>{translateLabel("Tối")} {sessions[1]}</dd>
             </div>
           </dl>
         </div>

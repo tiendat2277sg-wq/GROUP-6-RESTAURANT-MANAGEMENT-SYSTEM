@@ -1,3 +1,4 @@
+import { releaseUnpaidReservationVouchersSql } from './reservationVoucherRelease.js';
 import { canTransition } from '../constants/reservationStatus.js';
 import sql from '../sql-driver.js';
 import { getIO } from '../socket.js';
@@ -15,6 +16,9 @@ export async function updateReservationStatus({
   auditAction,
   cancelReason = null,
   notes = null,
+  allowSameStatus = false,
+  expectedStatus = null,
+  emitRealtime = true,
   extraUpdates = ""
 }) {
   // Determine if it's the custom db.js wrapper or a raw mssql Transaction
@@ -27,11 +31,10 @@ export async function updateReservationStatus({
       const req = new sql.Request(connection);
       if (paramsArr) {
         paramsArr.forEach((val, i) => {
-          req.input(`p${i}`, val);
+          req.input(`stateArg${i}`, val);
         });
-        // Replace ? with @p0, @p1, etc.
         let i = 0;
-        queryStr = queryStr.replace(/\?/g, () => `@p${i++}`);
+        queryStr = queryStr.replace(/\?/g, () => `@stateArg${i++}`);
       }
       const res = await req.query(queryStr);
       return [res.recordset || [], res];
@@ -49,9 +52,12 @@ export async function updateReservationStatus({
   }
 
   const fromStatus = rows[0].reservation_status;
+  if (expectedStatus !== null && fromStatus !== expectedStatus) {
+    throw Object.assign(new Error('Reservation status changed.'), {status:409});
+  }
 
   // 2. State machine validation
-  if (!canTransition(fromStatus, toStatus)) {
+  if (!(allowSameStatus && fromStatus === toStatus) && !canTransition(fromStatus, toStatus)) {
     throw Object.assign(new Error(`INVALID_TRANSITION: Cannot transition from '${fromStatus}' to '${toStatus}'`), {status:409});
   }
 
@@ -73,6 +79,9 @@ export async function updateReservationStatus({
 
   // 3. Execute update
   await execQuery(updateSql, updateParams);
+  if (toStatus === 'Cancelled') {
+    await execQuery(releaseUnpaidReservationVouchersSql + ' AND r.reservation_id = ?', [reservationId]);
+  }
 
   // 4. Log the audit action and Reservation Timelines
   const timelineNote = notes || cancelReason || `Status transitioned to ${toStatus} via system`;
@@ -80,13 +89,12 @@ export async function updateReservationStatus({
     await execQuery(
       `INSERT INTO dbo.AuditLogs (user_id, action_name, target_table, target_id, old_value_json, new_value_json)
        VALUES (?, ?, N'Reservations', ?, ?, ?);
-       
        INSERT INTO dbo.ReservationTimelines (reservation_id, event_type, performed_by, notes, created_at)
        VALUES (?, ?, ?, ?, SYSDATETIME());`,
       [
-        staffId, 
-        auditAction, 
-        reservationId, 
+        staffId,
+        auditAction,
+        reservationId,
         JSON.stringify({ reservation_status: fromStatus }),
         JSON.stringify({ reservation_status: toStatus }),
         reservationId,
@@ -98,8 +106,8 @@ export async function updateReservationStatus({
   }
 
   // 5. Emit Real-time Socket Event
-  const io = getIO();
-  if (io) {
+  const io = emitRealtime ? getIO() : null;
+  if (io && fromStatus !== toStatus) {
     io.to("room:manager").to("room:staff").emit("RESERVATION_STATUS_CHANGED", {
       reservation_id: reservationId,
       old_status: fromStatus,

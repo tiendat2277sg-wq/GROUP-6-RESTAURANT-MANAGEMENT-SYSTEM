@@ -1,5 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "../styles/catering.css";
 
 const corporateSections = [
@@ -97,6 +98,7 @@ function CateringMenuSection({ title, items }) {
 
 function Catering() {
   const { translateLabel } = useLanguage();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("corporate");
   const isCorporate = activeTab === "corporate";
   const sections = isCorporate ? corporateSections : privateSections;
@@ -140,7 +142,7 @@ function Catering() {
             {translateLabel("For large-scale events, custom menus, or full-service on-site catering including private chefs, please contact our events team.")}
           </p>
 
-          <button type="button">{translateLabel("Inquire Today")}</button>
+          <button type="button" onClick={() => { navigate("/contact-hours"); window.scrollTo({ top: 0, left: 0 }); }}>{translateLabel("Inquire Today")}</button>
         </section>
       </section>
     </main>

@@ -1,9 +1,10 @@
 @echo off
 cd /d "%~dp0"
-set "PATH=%CD%\runtime;%PATH%"
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-local.ps1
-if errorlevel 1 exit /b 1
-echo Development UI: http://localhost:5173
-echo API: http://localhost:5001 - Ctrl+C to stop both.
-call runtime\npm.cmd run dev:full
+echo Dang tat cac tien trinh node cu...
+taskkill /F /IM node.exe >nul 2>&1
+timeout /t 2 /nobreak >nul
+echo Dang chay npm run dev:full...
+call npm run dev:full
+echo.
+echo Da dung. Bam phim bat ky de dong.
 pause

@@ -1,148 +1,62 @@
-import { getRawPool } from "./db.js";
-import fs from "fs";
-import path from "path";
-import os from "node:os";
-import { fileURLToPath } from "url";
+import { readFile } from 'node:fs/promises';
+import sql from './sql-driver.js';
+import { databaseConnectionConfig, getRawPool } from './db.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname  = path.dirname(__filename);
+const name = process.env.DB_DATABASE;
+const seedFull = process.argv.includes('--seed-full');
 
-const CONFIRM   = process.argv.includes("--confirm");
-const SEED_FULL = process.argv.includes("--seed-full");   // local: 1-year historical
-// Default (no extra flag + --confirm) → demo seed for production
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Helper: execute a .sql file split by GO
-// ─────────────────────────────────────────────────────────────────────────────
-async function runSqlFile(filePath, rawPool) {
-  const label   = path.basename(filePath);
-  const content = fs.readFileSync(filePath, "utf-8");
-  const batches = content.split(/^\s*GO\s*$/im);
-  console.log(`  → ${label}  (${batches.length} batches)`);
-
-  for (let i = 0; i < batches.length; i++) {
-    const batch = batches[i].trim();
-    if (!batch) continue;
-    try {
-      await rawPool.query(batch);
-    } catch (e) {
-      console.error(`\n[ERROR] ${label} — batch ${i + 1}:\n${e.message}`);
-      process.exit(1);
-    }
-  }
-  console.log(`  ✓ ${label} done.`);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Main
-// ─────────────────────────────────────────────────────────────────────────────
-const LOCK_FILE = path.join(os.tmpdir(), 'phurai-db-sync.lock');
-
-async function run() {
-  if (!CONFIRM) {
-    console.error(`
-╔══════════════════════════════════════════════════════════╗
-║  [DANGER] This WIPES ALL DATA and rebuilds the database. ║
-╚══════════════════════════════════════════════════════════╝
-
-  Production  (small demo seed, ~80 rows, fast):
-    npm run db:init:prod
-
-  Local Dev  (1-year historical data, native bulk insert):
-    npm run db:init:local
-
-  Manual with flags:
-    npm run db:init -- --confirm              ← demo seed (default)
-    npm run db:init -- --confirm --seed-full  ← 1-year seed
-`);
-    process.exit(1);
+async function initialize() {
+  if (!process.argv.includes('--local-only') || process.env.VERCEL === '1'
+    || !['localhost','127.0.0.1','::1'].includes(process.env.DB_SERVER)
+    || !/^[a-zA-Z][a-zA-Z0-9_]{0,127}$/.test(name || '')
+    || /^(master|tempdb|model|msdb)$/i.test(name)) {
+    throw new Error('Initialization requires a named local restaurant database.');
   }
 
-  // Create lock file to prevent concurrent auto-seeding
-  fs.writeFileSync(LOCK_FILE, "1");
-
-  const rawPool = await getRawPool();
-
-  // ── 1. Drop all constraints then tables ───────────────────────────────────
-  console.log("\nDropping all tables...");
+  const master = await new sql.ConnectionPool(databaseConnectionConfig('master')).connect();
   try {
-    await rawPool.query(`
-      WHILE(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
-                   WHERE CONSTRAINT_TYPE = 'FOREIGN KEY'))
-      BEGIN
-        DECLARE @sql NVARCHAR(2000)
-        SELECT TOP 1 @sql = (
-          'ALTER TABLE ' + TABLE_SCHEMA + '.[' + TABLE_NAME +
-          '] DROP CONSTRAINT [' + CONSTRAINT_NAME + ']')
-        FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
-        WHERE CONSTRAINT_TYPE = 'FOREIGN KEY'
-        EXEC(@sql)
-      END
-    `);
-    await rawPool.query(`
-      DECLARE @dropSql NVARCHAR(MAX) = N'';
-      SELECT @dropSql += 'DROP TABLE ' + QUOTENAME(TABLE_SCHEMA) +
-                         '.' + QUOTENAME(TABLE_NAME) + ';'
-      FROM INFORMATION_SCHEMA.TABLES
-      WHERE TABLE_TYPE = 'BASE TABLE';
-      IF @dropSql <> '' EXEC sp_executesql @dropSql;
-    `);
-    console.log("  ✓ All tables dropped.");
-  } catch (e) {
-    console.error("Force-drop failed:", e.message);
-    process.exit(1);
+    await master.request().query(`IF DB_ID(N'${name}') IS NULL CREATE DATABASE [${name}];`);
+  } finally {
+    await master.close();
   }
 
-  // ── 2. Base schema (DDL + static lookup data) ─────────────────────────────
-  console.log("\nApplying base schema...");
-  const schemaFile = path.join(__dirname, "../../database/System_Restaurant.sql");
-  let content = fs.readFileSync(schemaFile, "utf-8");
-  
-  const marker = 'seed-demo.sql';
-  const hasDemoSeed = content.includes(marker);
-  
-  if (SEED_FULL && hasDemoSeed) {
-    console.log("  [INFO] Splitting schema from demo seed to avoid local conflicts...");
-    content = content.split('-- seed-demo.sql')[0];
-  }
-
-  // Inject the actual database name from environment variables
-  const targetDbName = process.env.DB_DATABASE || process.env.DB_NAME || "System_Restaurant";
-  if (targetDbName !== "System_Restaurant") {
-    console.log(`  [INFO] Rewriting schema for database: ${targetDbName}`);
-    content = content.replace(/System_Restaurant/g, targetDbName);
-  }
-
-  const batches = content.split(/^\s*GO\s*$/im);
-  console.log(`  → System_Restaurant.sql  (${batches.length} batches)`);
-  for (let i = 0; i < batches.length; i++) {
-    const batch = batches[i].trim();
-    if (!batch) continue;
+  const pool = await getRawPool();
+  try {
+    const transaction = pool.transaction();
+    await transaction.begin();
     try {
-      await rawPool.query(batch);
-    } catch (e) {
-      console.error(`\n[ERROR] System_Restaurant.sql — batch ${i + 1}:\n${e.message}`);
-      process.exit(1);
+      await transaction.request().query(`
+        DECLARE @lock int;
+        EXEC @lock=sp_getapplock @Resource=N'FUKU_MASTER_SCHEMA', @LockMode='Exclusive', @LockOwner='Transaction';
+        IF @lock < 0 THROW 50001, 'Could not lock the database for initialization.', 1;
+        IF EXISTS (SELECT 1 FROM sys.tables WHERE is_ms_shipped=0)
+          THROW 50001, 'Database is not empty. Use incremental migrations.', 1;`);
+
+      const schema = await readFile(new URL('../../database/System_Restaurant.sql', import.meta.url), 'utf8');
+      let content = schema.slice(schema.indexOf('-- MODULE 1:'));
+      if (seedFull) content = content.split('-- seed-demo.sql')[0];
+      for (const batch of content.split(/^\s*GO\s*$/im)) {
+        if (batch.trim()) await transaction.request().batch(batch);
+      }
+      if (seedFull) {
+        const {generateAndSeed} = await import('../scripts/seed-local.js');
+        await generateAndSeed({request:()=>transaction.request(),query:statement=>transaction.request().query(statement)});
+      }
+      const qrMigration = await readFile(new URL('../../database/RotateLegacyTableQr.sql', import.meta.url), 'utf8');
+      await transaction.request().batch(qrMigration);
+      await transaction.commit();
+    } catch (error) {
+      await transaction.rollback().catch(() => {});
+      throw error;
     }
-  }
-  console.log(`  ✓ System_Restaurant.sql done.`);
 
-  // ── 3. Seed — choose profile ──────────────────────────────────────────────
-  if (SEED_FULL) {
-    console.log("\n[LOCAL] Running 1-year historical seed (native bulk insert)...");
-    const seedModule = path.join(__dirname, "../scripts/seed-local.js");
-    const { generateAndSeed } = await import(seedModule);
-    await generateAndSeed(rawPool);
-    console.log("  ✓ 1-year local seed complete.");
+    console.log('Local restaurant database initialized.');
+  } finally {
+    await pool.close();
   }
-
-  console.log("\n🎉 ALL DATABASE INITIALIZATION & SEEDING COMPLETE!");
-  try { fs.unlinkSync(LOCK_FILE); } catch(e) {}
-  process.exit(0);
 }
 
-run().catch(err => {
-  console.error(err);
-  try { fs.unlinkSync(LOCK_FILE); } catch(e) {}
-  process.exit(1);
+initialize().catch(error => {
+  console.error('Initialization failed:', error.message);
+  process.exitCode = 1;
 });

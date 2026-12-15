@@ -2,7 +2,7 @@ import { paymentQrUrl } from '../../../shared/bankTransfer.js';
 import { randomBytes } from 'node:crypto';
 import sql from '../sql-driver.js';
 import { getRawPool } from '../db.js';
-import { getAreaSurcharge } from '../utils/areaDepositConfig.js';
+import { BASE_TABLE_FEE, getAreaDeposit } from '../utils/areaDepositConfig.js';
 
 export async function createPaymentIntent(customerId, amount, reservationId = null) {
   const code = (reservationId ? 'UPG' : 'GFT') + randomBytes(12).toString('hex').toUpperCase();
@@ -36,17 +36,23 @@ function invalid(message) { throw Object.assign(new Error(message),{status:400})
 
 export async function priceUpgrade(executor, reservationId, customerId, changes) {
   const read = await executor.request().input('id',sql.Int,reservationId).input('user',sql.Int,customerId).query(`
-    SELECT r.guest_count,r.preferred_area_id,
+    SELECT r.guest_count,r.preferred_area_id,r.deposit_amount,r.final_total,
+      COALESCE((SELECT TOP 1 a.area_name FROM dbo.ReservationTables rt
+        JOIN dbo.RestaurantTables t ON t.table_id=rt.table_id
+        JOIN dbo.RestaurantAreas a ON a.area_id=t.area_id
+        WHERE rt.reservation_id=r.reservation_id ORDER BY rt.table_id), pa.area_name) AS original_area_name,
+      (SELECT COUNT(*) FROM dbo.ReservationTables WHERE reservation_id=r.reservation_id) table_count,
       (SELECT TOP 1 table_id FROM dbo.ReservationTables WHERE reservation_id=r.reservation_id ORDER BY table_id) table_id,
       (SELECT ISNULL(SUM(quantity*unit_price),0) FROM dbo.PreorderItems WHERE reservation_id=r.reservation_id) preorder_total,
       (SELECT ISNULL(SUM(amount_paid-change_given),0) FROM dbo.Payments WHERE reservation_id=r.reservation_id AND order_id IS NULL AND payment_status='Completed') paid
-    FROM dbo.Reservations r WHERE reservation_id=@id AND (customer_id=@user OR
-      (customer_id IS NULL AND EXISTS (SELECT 1 FROM dbo.UserAccounts u WHERE u.user_id=@user AND u.email_verified=1 AND u.email=r.contact_email)))`);
+    FROM dbo.Reservations r LEFT JOIN dbo.RestaurantAreas pa ON pa.area_id=r.preferred_area_id
+    WHERE r.reservation_id=@id AND (r.customer_id=@user OR
+      (r.customer_id IS NULL AND EXISTS (SELECT 1 FROM dbo.UserAccounts u WHERE u.user_id=@user AND u.email_verified=1 AND u.email=r.contact_email)))`);
   const booking=read.recordset[0];
   if (!booking) throw Object.assign(new Error('Reservation not found.'),{status:404});
   const guests=Number(changes.guest_count ?? booking.guest_count);
   if (!Number.isSafeInteger(guests)||guests<1) invalid('Invalid guest count.');
-  if (changes.table_ids && (!Array.isArray(changes.table_ids)||changes.table_ids.length!==1)) invalid('Select one target table.');
+  if (changes.table_ids && (!Array.isArray(changes.table_ids)||!changes.table_ids.length)) invalid('Select a target table.');
   const table=Number(changes.table_ids?.[0] ?? booking.table_id);
   const area=Number(changes.area_id ?? booking.preferred_area_id);
   let name='Standard Area',capacity=guests;
@@ -74,7 +80,15 @@ export async function priceUpgrade(executor, reservationId, customerId, changes)
     }
     changes.preorder_items=items;
   }
-  const surcharge=getAreaSurcharge(name,capacity).surcharge;
-  const required=Math.round((20000+surcharge+total)*0.3);
-  return {previous_deposit_paid:booking.paid,target_area_name:name,target_capacity:capacity,area_surcharge:surcharge,new_required_deposit:required,upgrade_amount:Math.max(0,required-booking.paid)};
+  const tableCount = changes.table_ids ? changes.table_ids.length : Math.max(1, Number(booking.table_count));
+  const areaDeposit = getAreaDeposit(name);
+  const surcharge = (areaDeposit - BASE_TABLE_FEE) * tableCount;
+  const originalFees = getAreaDeposit(booking.original_area_name) * Math.max(1, Number(booking.table_count));
+  const originalDiscount = Math.max(0, Number(booking.preorder_total) - (Number(booking.deposit_amount) + Number(booking.final_total) - originalFees));
+  const foodTotal = Math.max(0, total - originalDiscount);
+  const required = areaDeposit * tableCount + Math.round(foodTotal * 0.3);
+  const collectedDeposit = Math.max(required, Number(booking.paid));
+  return {previous_deposit_paid:booking.paid,target_area_name:name,target_capacity:capacity,area_surcharge:surcharge,
+    new_required_deposit:required,upgrade_amount:Math.max(0,required-booking.paid),
+    remaining_balance:Math.max(0,areaDeposit * tableCount + foodTotal - collectedDeposit)};
 }

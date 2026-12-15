@@ -10,11 +10,20 @@ import { BookmarkButton } from './BookmarkButton.jsx';
 const FALLBACK_IMAGE = menuImages.hero;
 
 
+// Omakase sets can only be ordered from a live Omakase counter session, or picked in the
+// reservation flow after choosing an Omakase seat; never from the public menu browser.
+function isOmakaseSetDish(dish) {
+  const cat = `${dish?.categoryId || ''} ${dish?.categoryName || ''} ${dish?.category_name || ''}`;
+  return dish?.type === 'omakase' || /omakase/i.test(cat);
+}
+
 function MenuGrid({
   dishes,
   onPreviewImage,
   layoutVariant = 'grid',
   canAddToCart = false,
+  allowOmakaseSet = false,
+  omakaseView = false,
   onAddToCart,
   cartFabRef,
   isCustomer = false,
@@ -30,7 +39,7 @@ function MenuGrid({
             dish={dish}
             index={index}
             onPreviewImage={onPreviewImage}
-            canAddToCart={canAddToCart}
+            canAddToCart={canAddToCart && (allowOmakaseSet || !(omakaseView || isOmakaseSetDish(dish)))}
             onAddToCart={onAddToCart}
             cartFabRef={cartFabRef}
             isCustomer={isCustomer}
@@ -50,7 +59,7 @@ function MenuGrid({
           dish={dish}
           index={index}
           onPreviewImage={onPreviewImage}
-          canAddToCart={canAddToCart}
+          canAddToCart={canAddToCart && (allowOmakaseSet || !(omakaseView || isOmakaseSetDish(dish)))}
           onAddToCart={onAddToCart}
           cartFabRef={cartFabRef}
           isCustomer={isCustomer}
