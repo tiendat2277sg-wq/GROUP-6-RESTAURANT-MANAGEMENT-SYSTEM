@@ -1,3 +1,4 @@
+import "./tz.js";
 import { googleLoginConfigured } from "./utils/googleAuth.js";
 import { payosConfigured } from './services/payos.js';
 import { bankTransferQr } from './services/bankTransferQr.js';

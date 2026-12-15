@@ -1,4 +1,5 @@
 import { getRawPool } from '../db.js';
+import sql from '../sql-driver.js';
 
 // Checkout writes only the remaining balance to Payments after staff collect shares.
 const receiptRows = `
@@ -114,10 +115,26 @@ export const getReviewsAnalytics = async (req, res) => {
 export const getStaffPerformanceAnalytics = async (req, res) => {
     try {
         const pool = await getRawPool();
-        const result = await pool.request().query(`
-            SELECT sp.staff_code, 0 as total_shifts 
-            FROM dbo.StaffProfiles sp 
+        const { range, startDate, endDate } = req.query;
+        const request = pool.request();
+        let periodFilter;
+        if (startDate && endDate) {
+            request.input('startDate', startDate);
+            request.input('endDate', endDate);
+            periodFilter = 'w.started_at >= @startDate AND w.started_at < DATEADD(DAY, 1, CONVERT(date, @endDate))';
+        } else {
+            const days = { '7d': 7, '30d': 30, '90d': 90 }[String(range || '30d')] || 30;
+            request.input('days', sql.Int, days);
+            periodFilter = 'w.started_at >= DATEADD(day, -@days, SYSDATETIME())';
+        }
+        // total_shifts = number of clock-in work periods per staff member in the range.
+        const result = await request.query(`
+            SELECT sp.staff_code, COUNT(w.period_id) AS total_shifts
+            FROM dbo.StaffProfiles sp
+            LEFT JOIN dbo.StaffWorkPeriods w
+                   ON w.user_id = sp.user_id AND ${periodFilter}
             GROUP BY sp.staff_code
+            ORDER BY COUNT(w.period_id) DESC, sp.staff_code
         `);
         return res.json({ success: true, data: result.recordset });
     } catch (error) {
@@ -178,24 +195,34 @@ export const getAdminOverview = async (req, res) => {
                 FROM dbo.CustomerReviews
                 WHERE is_visible = 1
             `),
-            // Active staff count
+            // Active staff count (same definition as the admin dashboard: active staff profiles)
             pool.request().query(`
                 SELECT COUNT(*) AS active_staff_count
-                FROM dbo.UserAccounts ua
-                JOIN dbo.Roles r ON ua.role_id = r.role_id
-                WHERE ua.is_active = 1
-                  AND r.role_name IN (N'Restaurant Staff', N'Manager')
-
+                FROM dbo.StaffProfiles
+                WHERE employment_status = N'Active'
             `),
-            // Table occupancy
+            // Table occupancy. "Reserved" mirrors the floor view: a table counts as reserved only
+            // when it has an Await Check-in reservation today, so stale table_status flags are ignored.
             pool.request().query(`
+                WITH t AS (
+                    SELECT rt.table_status,
+                           CASE WHEN EXISTS (
+                               SELECT 1
+                               FROM dbo.Reservations r
+                               JOIN dbo.ReservationTables x ON x.reservation_id = r.reservation_id
+                               WHERE x.table_id = rt.table_id
+                                 AND r.reservation_status = N'Await Check-in'
+                                 AND CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
+                           ) THEN 1 ELSE 0 END AS has_reservation
+                    FROM dbo.RestaurantTables rt
+                )
                 SELECT
                     COUNT(*) AS total_tables,
                     SUM(CASE WHEN table_status = N'Occupied' THEN 1 ELSE 0 END) AS occupied_tables,
-                    SUM(CASE WHEN table_status = N'Available' THEN 1 ELSE 0 END) AS available_tables,
-                    SUM(CASE WHEN table_status = N'Reserved' THEN 1 ELSE 0 END) AS reserved_tables,
+                    SUM(CASE WHEN table_status IN (N'Available', N'Reserved') AND has_reservation = 0 THEN 1 ELSE 0 END) AS available_tables,
+                    SUM(CASE WHEN table_status IN (N'Available', N'Reserved') AND has_reservation = 1 THEN 1 ELSE 0 END) AS reserved_tables,
                     SUM(CASE WHEN table_status = N'Cleaning' THEN 1 ELSE 0 END) AS cleaning_tables
-                FROM dbo.RestaurantTables
+                FROM t
             `)
         ]);
 

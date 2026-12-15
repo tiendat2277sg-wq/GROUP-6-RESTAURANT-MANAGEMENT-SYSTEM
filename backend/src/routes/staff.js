@@ -585,7 +585,7 @@ router.get("/tables/status", async (_req, res) => {
            INNER JOIN dbo.ReservationTables AS rt ON r.reservation_id = rt.reservation_id
            WHERE rt.table_id = t.table_id
              AND r.reservation_status IN (N'Await Check-in')
-             AND CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)
+             AND CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
            ORDER BY r.reservation_start_at ASC
          ) AS active_reservation_id,
          (
@@ -594,7 +594,7 @@ router.get("/tables/status", async (_req, res) => {
            INNER JOIN dbo.ReservationTables AS rt ON r.reservation_id = rt.reservation_id
            WHERE rt.table_id = t.table_id
              AND r.reservation_status IN (N'Await Check-in')
-             AND CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)
+             AND CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
            ORDER BY r.reservation_start_at ASC
          ) AS next_reservation_start_at,
          (

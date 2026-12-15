@@ -177,7 +177,7 @@ export async function listStaffTables(_req, res) {
            INNER JOIN dbo.ReservationTables AS rt ON r.reservation_id = rt.reservation_id
            WHERE rt.table_id = t.table_id
              AND r.reservation_status IN (N'Await Check-in')
-             AND CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)
+             AND CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
            ORDER BY r.reservation_start_at ASC
          ) AS active_reservation_id,
          (
@@ -188,7 +188,7 @@ export async function listStaffTables(_req, res) {
            WHERE rt.table_id = t.table_id
              AND r.reservation_status IN (N'Confirmed', N'Await Check-in', N'Pending')
              AND r.reservation_start_at >= SYSDATETIME()
-             AND CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)
+             AND CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
            ORDER BY r.reservation_start_at ASC
          ) AS active_reservation_customer_name,
          (
@@ -198,7 +198,7 @@ export async function listStaffTables(_req, res) {
            WHERE rt.table_id = t.table_id
              AND r.reservation_status IN (N'Confirmed', N'Await Check-in', N'Pending')
              AND r.reservation_start_at >= SYSDATETIME()
-             AND CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)
+             AND CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
            ORDER BY r.reservation_start_at ASC
          ) AS next_reservation_guest_count,
          (
@@ -208,7 +208,7 @@ export async function listStaffTables(_req, res) {
            WHERE rt.table_id = t.table_id
              AND r.reservation_status IN (N'Confirmed', N'Await Check-in', N'Pending')
              AND r.reservation_start_at >= SYSDATETIME()
-             AND CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)
+             AND CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
            ORDER BY r.reservation_start_at ASC
          ) AS next_reservation_start_at,
          (
@@ -262,7 +262,7 @@ export async function listStaffTables(_req, res) {
            WHERE rt_up.table_id = t.table_id
              AND r_up.reservation_status IN (N'Confirmed', N'Await Check-in', N'Pending')
              AND r_up.reservation_start_at >= SYSDATETIME()
-             AND CAST(DATEADD(hour, 7, r_up.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)
+             AND CAST(r_up.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)
          ) AS upcoming_count,
          active_order.order_id AS active_order_id,
          active_order.order_status AS active_order_status,
@@ -3729,8 +3729,8 @@ export async function getTableUpcomingReservations(req, res) {
   }
 
   const dateFilter = targetDate
-    ? `CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(? AS DATE)`
-    : `CAST(DATEADD(hour, 7, r.reservation_start_at) AS DATE) = CAST(DATEADD(hour, 7, SYSDATETIME()) AS DATE)`;
+    ? `CAST(r.reservation_start_at AS DATE) = CAST(? AS DATE)`
+    : `CAST(r.reservation_start_at AS DATE) = CAST(SYSDATETIME() AS DATE)`;
   const dateParams = targetDate ? [targetDate] : [];
 
   try {
