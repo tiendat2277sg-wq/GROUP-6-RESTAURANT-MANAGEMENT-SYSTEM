@@ -40,7 +40,7 @@ export const getAllPromotions = async (req, res) => {
         CONVERT(varchar(19),p.end_at,126) AS valid_until, 
         v.usage_limit, 
         v.times_used AS used_count, 
-        v.is_active, 
+        COALESCE(v.is_active, p.is_active) AS is_active, 
         p.applicable_to,
         p.points_required, p.total_quantity, p.remaining_quantity, p.validity_duration_hours,
         p.created_at, 
@@ -402,21 +402,34 @@ export const updatePromotion = async (req, res) => {
 
 export const togglePromotionStatus = async (req, res) => {
   try {
-    const { id } = req.params; // promo_code_id
+    const id = Number(req.params.id); // promotion_id (the manager table sends p.promotion_id)
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid promotion ID." });
+    }
     const pool = await getRawPool();
 
-    const result = await pool.request()
-      .input('id', sql.Int, id)
-      .query(`
-        UPDATE dbo.PromoCodes 
-        SET is_active = is_active ^ 1, updated_at = SYSDATETIME()
-        OUTPUT inserted.is_active
-        WHERE promo_code_id = @id
-      `);
-
-    if (!result.recordset?.length) {
+    const promo = await pool.request().input('id', sql.Int, id).query(`
+      SELECT p.is_active, (SELECT COUNT(*) FROM dbo.PromoCodes WHERE promotion_id = @id) AS code_count
+      FROM dbo.Promotions p WHERE p.promotion_id = @id
+    `);
+    if (promo.recordset.length === 0) {
       return res.status(404).json({ success: false, message: "Promotion/PromoCode not found" });
     }
+
+    // Promotions that have codes are switched through their codes; code-less ones through the promotion itself.
+    const result = promo.recordset[0].code_count > 0
+      ? await pool.request().input('id', sql.Int, id).query(`
+          UPDATE dbo.PromoCodes
+          SET is_active = is_active ^ 1, updated_at = SYSDATETIME()
+          OUTPUT inserted.is_active
+          WHERE promotion_id = @id
+        `)
+      : await pool.request().input('id', sql.Int, id).query(`
+          UPDATE dbo.Promotions
+          SET is_active = is_active ^ 1, updated_at = SYSDATETIME()
+          OUTPUT inserted.is_active
+          WHERE promotion_id = @id
+        `);
 
     res.json({
       success: true,
@@ -431,15 +444,16 @@ export const togglePromotionStatus = async (req, res) => {
 
 export const deletePromotion = async (req, res) => {
   try {
-    const { id } = req.params; // promo_code_id
+    const id = Number(req.params.id); // promotion_id (the manager table sends p.promotion_id)
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid promotion ID." });
+    }
     const pool = await getRawPool();
 
+    // PromoCodes are removed with the promotion (ON DELETE CASCADE).
     const result = await pool.request()
       .input('id', sql.Int, id)
-      .query(`
-        DELETE FROM dbo.PromoCodes
-        WHERE promo_code_id = @id
-      `);
+      .query(`DELETE FROM dbo.Promotions WHERE promotion_id = @id`);
 
     if (result.rowsAffected[0] === 0) {
       return res.status(404).json({ success: false, message: "Promotion/PromoCode not found" });
@@ -452,7 +466,7 @@ export const deletePromotion = async (req, res) => {
   } catch (error) {
     console.error("Error deleting promotion:", error);
     if (error.number === 547) {
-      return res.status(409).json({ success: false, message: "Cannot delete promotion because it has been used in reservations." });
+      return res.status(409).json({ success: false, message: "Cannot delete this promotion because it has been issued or used. Turn it off instead." });
     }
     res.status(500).json({ success: false, message: "Failed to delete promotion" });
   }
