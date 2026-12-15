@@ -1,4 +1,4 @@
-import { canHoldPromoCode } from '../services/reservationPromoQuota.js';
+import { canHoldPromoCode, promoUnavailableMessage } from '../services/reservationPromoQuota.js';
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
 import { calculateReservationDeposit } from '../../../shared/reservationDeposit.js';
 import { canAccessReservationPayment } from '../utils/reservationPaymentAccess.js';
@@ -310,8 +310,9 @@ export const createPreSaveReservation = async (req, res) => {
       }
 
       if (promo_code && !await canHoldPromoCode(transaction, promo_code)) {
+        const promoMessage = await promoUnavailableMessage(transaction, promo_code);
         await transaction.rollback();
-        return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+        return res.status(409).json({success:false, message: promoMessage});
       }
 
       const paymentHoldExpiresAt = Date.now() + DEPOSIT_HOLD_MINUTES * 60_000;
@@ -622,8 +623,9 @@ export const applyPromoCodeToReservation = async (req, res) => {
     await transaction.begin();
     try {
       if (!customerPromotionId && !await canHoldPromoCode(transaction, promo_code)) {
+        const promoMessage = await promoUnavailableMessage(transaction, promo_code);
         await transaction.rollback();
-        return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+        return res.status(409).json({success:false, message: promoMessage});
       }
       // Update reservation
       const updated = await transaction.request()

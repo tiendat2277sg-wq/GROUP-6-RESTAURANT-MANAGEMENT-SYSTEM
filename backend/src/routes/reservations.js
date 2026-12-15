@@ -1,4 +1,4 @@
-import { canHoldPromoCode } from '../services/reservationPromoQuota.js';
+import { canHoldPromoCode, promoUnavailableMessage } from '../services/reservationPromoQuota.js';
 import { getAreaDeposit } from "../utils/areaDepositConfig.js";
 import { sqlLocalDateTime } from "../utils/sqlLocalDateTime.js";
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
@@ -953,9 +953,10 @@ router.post("/", resolveUserId, validateReservationCreate, async (req, res) => {
 
       if (promo_code) {
         if (!await canHoldPromoCode(connection, promo_code)) {
+          const promoMessage = await promoUnavailableMessage(connection, promo_code);
           await connection.rollback();
           connection.release();
-          return res.status(409).json({success:false, message:'This promo code has no remaining uses.'});
+          return res.status(409).json({success:false, message: promoMessage});
         }
       }
       const initialStatus = "Awaiting Deposit";
