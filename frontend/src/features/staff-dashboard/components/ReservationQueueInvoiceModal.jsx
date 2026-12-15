@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from "react";
 import { createPortal } from "react-dom";
 import "../styles/reservation-queue.css";
 

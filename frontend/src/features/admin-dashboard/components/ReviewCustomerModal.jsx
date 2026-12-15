@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { apiGet, apiDelete, apiPut } from '@/core/api/httpClient';
 import { format } from 'date-fns';

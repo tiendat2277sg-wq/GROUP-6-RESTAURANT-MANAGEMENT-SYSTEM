@@ -1,7 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { SearchField } from "../ManagerUI.jsx";
 import { TABLE_STATUS_META } from "@/shared/constants.js";
-import { STATUS_KEYS } from "./tableConstants.js";
 
 const FILTER_STATUS_SLUGS = ["available", "reserved", "occupied", "cleaning"];
 

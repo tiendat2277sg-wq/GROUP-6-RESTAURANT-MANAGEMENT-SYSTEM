@@ -1,13 +1,7 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useMemo } from "react";
-import {
-  SectionHead,
-  StatusBadge,
-  Button,
-  EmptyState,
-  NotConnectedNote,
-} from "../StaffUI.jsx";
-import { DEMO_NOTICE, ORDER_STATUS_META } from "@/shared/constants.js";
+import { SectionHead, StatusBadge, Button, EmptyState } from "../StaffUI.jsx";
+import { ORDER_STATUS_META } from "@/shared/constants.js";
 import { formatVND } from "@/core/utils/formatCurrency.js";
 import { asArray } from "@/core/utils/asArray.js";
 

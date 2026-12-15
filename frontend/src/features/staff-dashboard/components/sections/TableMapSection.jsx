@@ -1,17 +1,7 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useMemo, useState, useRef } from "react";
-import {
-  SectionHead,
-  Toolbar,
-  StatusBadge,
-  Button,
-  NotConnectedNote,
-} from "../StaffUI.jsx";
-import {
-  STAFF_AREAS,
-  TABLE_STATUS_META,
-  DEMO_NOTICE,
-} from "@/shared/constants.js";
+import { SectionHead, Toolbar, StatusBadge, Button } from "../StaffUI.jsx";
+import { STAFF_AREAS, TABLE_STATUS_META } from "@/shared/constants.js";
 import { mergeTablesApi, unmergeTableApi } from "../../services/staffApi.js";
 import { areTablesAdjacent } from "../../utils/tableAdjacency.js";
 import { asArray } from "@/core/utils/asArray.js";

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 
 export default function TimeSlotGrid({ selectedDate, selectedTime, onSelectTime }) {
   const timeSlots = useMemo(() => {

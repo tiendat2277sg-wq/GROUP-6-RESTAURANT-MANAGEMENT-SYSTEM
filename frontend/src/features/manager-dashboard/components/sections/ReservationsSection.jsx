@@ -7,20 +7,10 @@ import { format, parseISO, isSameDay } from "date-fns";
 import { ManagerDrawer } from "../ManagerOverlay.jsx";
 import DashboardDateRangePicker from "../shared/DashboardDateRangePicker.jsx";
 import Icon from "../ManagerIcons.jsx";
-import {
-  SectionHead,
-  ContentPanel,
-  Toolbar,
-  SearchField,
-  StatusBadge,
-  Button,
-  EmptyState,
-} from "../ManagerUI.jsx";
-import { RESERVATION_STATUS_META, RESERVATION_STATUS, FILTER_GROUPS, ALL_RESERVATION_STATUSES } from "@/shared/reservationStatus.js";
+import { SearchField, StatusBadge, Button, EmptyState } from "../ManagerUI.jsx";
+import { RESERVATION_STATUS_META, RESERVATION_STATUS, ALL_RESERVATION_STATUSES } from "@/shared/reservationStatus.js";
 import { getReservationsFilterFromSearch } from "../../config/managerRoutes.js";
-import {
-  confirmReservation, rejectReservation, cancelReservation, getReservationDetails, updateReservation, getReservationHistory, resolveEditRequest, fetchAllReservations,
-} from "../../services/managerApi.js";
+import { confirmReservation, rejectReservation, cancelReservation, getReservationDetails, updateReservation, getReservationHistory, fetchAllReservations } from "../../services/managerApi.js";
 import { useManagerPortal } from "../../context/ManagerPortalContext.jsx";
 import ReservationStatusBadge from "@/components/shared/ReservationStatusBadge.jsx";
 import EmptyVal from "@/components/shared/EmptyVal.jsx";
@@ -843,7 +833,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
               </div>
 
               {/* 50-50 Split Layout for Pending Requests */}
-              {Boolean(
+              {(
                 active?.has_pending_request === 1 ||
                 active?.has_pending_request === true ||
                 active?.reservation_status === "Pending Request" ||
@@ -1195,18 +1185,6 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
                     <div style={{ display: "flex", flexDirection: "column", gap: 0, position: "relative" }}>
                       {history.map((hist, idx) => {
                         const ACTION_COLOR = {
-                          RESERVATION_CREATED: "#c9a96e",
-                          CHECK_IN_RESERVATION: "#22c55e",
-                          STAFF_CHECKIN_CONFIRMED: "#22c55e",
-                          PAYMENT_CHECKOUT_AUTO: "#c2610a",
-                          STAFF_CHECKOUT_CONFIRMED: "#7c5cbf",
-                          REJECT_RESERVATION: "#ef4444",
-                          REJECT_CHECKIN: "#ef4444",
-                          MANAGER_CONFIRMED: "#3b82f6",
-                          MANAGER_RESOLVE_REQUEST: "#14b8a6",
-                          MANAGER_APPROVED_EDIT: "#14b8a6",
-                          MANAGER_DECLINE_REQUEST: "#ef4444",
-                          CANCEL_RESERVATION: "#ef4444",
                           CUSTOMER_INITIATED_RESERVATION: "#c9a96e",
                           RESERVATION_CREATED: "#c9a96e",
                           SYSTEM_TABLE_STATUS_CONFLICT: "#eab308",

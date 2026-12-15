@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiGet, apiPost, apiPatch, apiDelete } from '@/core/api/httpClient';
 import AdminPageHeader from '@/features/admin-dashboard/components/AdminPageHeader';
-import { Plus, Users, LayoutDashboard, Sparkles, CheckCircle2, AlertCircle, Edit2, Trash2, Power } from 'lucide-react';
+import { Plus, Users, LayoutDashboard, CheckCircle2, AlertCircle, Trash2, Power } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 
 export default function FloorPlanSetup() {

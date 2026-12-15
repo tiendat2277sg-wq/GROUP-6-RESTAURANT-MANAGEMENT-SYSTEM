@@ -1,9 +1,7 @@
 import SetMenuArtwork from './SetMenuArtwork.jsx';
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
 import { motion } from 'framer-motion';
 import { formatVND } from '@/core/utils/formatCurrency.js';
-import OutlineButton from '@/components/common/OutlineButton.jsx';
 import { setMenus } from '../data/omakaseMenus.js';
 import { resolveDishImage } from '../data/menuAssets.js';
 import '../styles/liquidGlass.css';

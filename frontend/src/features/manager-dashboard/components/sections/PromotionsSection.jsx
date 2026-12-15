@@ -1,13 +1,12 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { listContainerVariants, listItemVariants } from "@/components/ui/Skeleton";
+import { listContainerVariants } from "@/components/ui/Skeleton";
 import { format, parseISO } from "date-fns";
-import { SectionHead, ContentPanel, Toolbar, SearchField, Button, EmptyState } from "../ManagerUI.jsx";
+import { SectionHead, SearchField, Button, EmptyState } from "../ManagerUI.jsx";
 import { ManagerModal } from "../ManagerOverlay.jsx";
-import Icon from "../ManagerIcons.jsx";
 import { fetchPromotions, createPromotion, updatePromotion, togglePromotionStatus, deletePromotion } from "../../services/promotionsApi.js";
-import { Copy, Edit2, Trash2, Play, Pause, Star, ShoppingBag, CalendarCheck, Tag, Percent, Gift, Clock, Users } from "lucide-react";
+import { Copy, Edit2, Trash2, Play, Pause, Star, ShoppingBag, CalendarCheck, Tag, Gift, Clock, Users } from "lucide-react";
 
 /* ═══════════════════════════════════════════════════════════════════════════ */
 /*  Apple-style animation variants                                           */
@@ -322,7 +321,7 @@ export default function PromotionsSection({ promotions, setPromotions, toast }) 
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ ease: APPLE, duration: 0.5, duration: 0.5, delay: 0.3 }}
+        transition={{ ease: APPLE, duration: 0.5, delay: 0.3 }}
         className="sfx-card sfx-card--featured-dashboard"
       >
         <header className="sfx-card__head sfx-card__head--dashboard">

@@ -1,6 +1,6 @@
 import { paymentQrUrl, receivingBank } from '../../../../../../shared/bankTransfer.js';
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Copy, CheckCircle2 } from 'lucide-react';
 import './PaymentQRPanel.css';

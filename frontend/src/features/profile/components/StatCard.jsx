@@ -1,6 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useRef } from 'react';
 import { useCountUp } from '@/hooks/useCountUp';
 
 export default function StatCard({ label, value, icon: Icon, deltaPercent, formatValue, theme }) {

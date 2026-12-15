@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from "react";
 const FILTERS = [
   { id: "all", label: "All Tables" },
   { id: "window", label: "Window" },

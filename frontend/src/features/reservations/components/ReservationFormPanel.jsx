@@ -3,14 +3,7 @@ import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import TableBoard from "./choose-table/TableBoard.jsx";
 
-import {
-  AREA_PREFERENCES,
-  BOOKING_AREAS,
-  DINING_PURPOSES,
-  EVENT_AREA_HINTS,
-  KITCHEN_VIEW_AREA_NAME,
-  KITCHEN_VIEW_COUNTER_CAPACITY,
-} from "../data/floorPlanConfig.js";
+import { BOOKING_AREAS, DINING_PURPOSES, EVENT_AREA_HINTS, KITCHEN_VIEW_AREA_NAME, KITCHEN_VIEW_COUNTER_CAPACITY } from "../data/floorPlanConfig.js";
 
 /**
  * Controlled reservation form. State lives in ReservationPage; this renders fields

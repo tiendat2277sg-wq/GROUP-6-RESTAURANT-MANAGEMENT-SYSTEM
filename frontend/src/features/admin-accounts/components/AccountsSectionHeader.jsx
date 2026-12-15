@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
 
 export default function AccountsSectionHeader({ title, subtitle, count }) {
   const { translateLabel } = useLanguage();

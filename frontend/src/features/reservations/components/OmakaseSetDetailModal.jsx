@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useLanguage } from "@/core/i18n/LanguageProvider.jsx";
 import { formatVND } from "@/core/utils/formatCurrency.js";

@@ -1,17 +1,10 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { auditActionLabel } from '@/core/utils/auditLabels';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiGet } from '@/core/api/httpClient';
-import {
-  SkeletonPresence,
-  KpiSkeleton,
-  Skeleton,
-  listContainerVariants,
-  listItemVariants,
-  fadeScaleVariants,
-} from '@/components/ui/Skeleton';
+import { SkeletonPresence, KpiSkeleton, Skeleton, listContainerVariants, listItemVariants } from '@/components/ui/Skeleton';
 import PortalKpiCard from '@/components/portal/PortalKpiCard.jsx';
 import '../styles/AdminDashboardPage.css';
 

@@ -13,34 +13,14 @@ import CustomerNotificationBell from "@/components/notifications/CustomerNotific
 
 
 import { getProfilePayments } from "../services/profileApi.js";
-import {
-  getDisplayName,
-  isValidVietnamPhone,
-  normalizePhone,
-} from "@/features/auth/utils/authHelpers.js";
-import {
-  OTP_EXPIRES_IN_SECONDS,
-  OTP_RESEND_COOLDOWN_SECONDS,
-  applyOtpSentTiming,
-  formatOtpExpiry,
-  resolveRetryAfterSeconds,
-} from "@/features/auth/utils/otpTiming.js";
+import { isValidVietnamPhone, normalizePhone } from "@/features/auth/utils/authHelpers.js";
 import UserAvatar from "@/features/auth/components/UserAvatar.jsx";
-import OtpCodeInput from "@/features/auth/components/OtpCodeInput.jsx";
 import AvatarPickerModal from "../components/AvatarPickerModal.jsx";
 import AvatarPreviewModal from "../components/AvatarPreviewModal.jsx";
 import PaymentDetailsModal from "../components/PaymentDetailsModal.jsx";
 import AccountBackHome from "../components/AccountBackHome.jsx";
 import PasswordAuthenticationPanel from "../components/PasswordAuthenticationPanel.jsx";
 import { useAuth } from "@/features/auth/context/AuthContext.jsx";
-import {
-  changePassword,
-  forgotPasswordRequestOtp,
-  forgotPasswordVerifyOtp,
-  forgotPasswordResendOtp,
-  forgotPasswordReset,
-} from "@/features/auth";
-import { loadAuthUser } from "@/core/api";
 import "@/features/auth/styles/OtpCodeInput.css";
 import "@/features/profile/styles/profile.css";
 

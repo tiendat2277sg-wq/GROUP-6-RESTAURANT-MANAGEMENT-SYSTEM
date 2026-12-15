@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
 import { useStaffStore } from '../store/staffStore';
 import '../styles/staff-order-tab.css';
 import ForceSettleButton from '../../manager-dashboard/components/ForceSettleButton';

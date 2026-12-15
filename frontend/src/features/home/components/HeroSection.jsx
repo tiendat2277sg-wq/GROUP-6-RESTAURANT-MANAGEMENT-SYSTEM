@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link } from "react-router-dom";
 import { homeImages } from "../data/homeAssets.js";
 import { useScrollReveal } from "@/hooks/useScrollReveal";

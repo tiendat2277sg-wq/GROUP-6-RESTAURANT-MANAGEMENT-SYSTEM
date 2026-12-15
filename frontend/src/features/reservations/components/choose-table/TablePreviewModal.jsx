@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Users, AlertTriangle, Maximize2, X } from 'lucide-react';
 import { getTableInfo } from '../../data/tableImages';

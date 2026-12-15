@@ -1,8 +1,8 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Star, MessageSquare, TrendingUp, Calendar, User } from 'lucide-react';
-import { SectionHead, Toolbar, ContentPanel, EmptyState } from '../components/ManagerUI.jsx';
+import { Star, MessageSquare, Calendar } from 'lucide-react';
+import { Toolbar, EmptyState } from '../components/ManagerUI.jsx';
 import DashboardDateRangePicker from '../components/shared/DashboardDateRangePicker.jsx';
 import { format, isSameDay } from 'date-fns';
 

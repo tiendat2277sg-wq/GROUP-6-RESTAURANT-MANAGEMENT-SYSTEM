@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { QRCodeSVG as QRCode } from 'qrcode.react';
 import { Copy, Check, Link2, Download } from 'lucide-react';
 import toast from 'react-hot-toast';

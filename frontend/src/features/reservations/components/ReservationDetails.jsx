@@ -641,6 +641,9 @@ function CustomTimePicker({ value, onChange, availableTimes, className, getUnava
   );
 }
 
+// Multi-table hint panels are switched off for now; flip to true to bring them back.
+const SHOW_MULTI_TABLE_HINTS = false;
+
 export default function ReservationDetails({
   settings,
   onContinue,
@@ -1249,7 +1252,7 @@ export default function ReservationDetails({
                         onNavigateLogin={() => navigate('/login')}
                         onNavigateRegister={() => navigate('/register')}
                       />
-                      {false && isMultiTableSelection && (
+                      {SHOW_MULTI_TABLE_HINTS && isMultiTableSelection && (
                         <div style={{ marginTop: '1rem', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                           {Array.from(new Map((tables || []).filter((table) => table.area_id).map((table) => [table.area_id, table])).values()).map((area) => (
                             <button key={area.area_id} type="button" className="rzv-btn rzv-btn--ghost" onClick={() => {
@@ -1260,7 +1263,7 @@ export default function ReservationDetails({
                           ))}
                         </div>
                       )}
-                      {false && isMultiTableSelection && (
+                      {SHOW_MULTI_TABLE_HINTS && isMultiTableSelection && (
                         <button type="button" className="rzv-btn rzv-btn--solid" style={{ marginTop: "1rem" }} onClick={() => setShowTableBoard(false)}>
                           {translateLabel("Done selecting tables (")}{selectedTableIds.length})
                         </button>
@@ -1317,7 +1320,7 @@ export default function ReservationDetails({
                         onNavigateLogin={() => navigate('/login')}
                         onNavigateRegister={() => navigate('/register')}
                       />
-                      {false && isMultiTableSelection && (
+                      {SHOW_MULTI_TABLE_HINTS && isMultiTableSelection && (
                         <button type="button" className="rzv-btn rzv-btn--solid" style={{ marginTop: "1rem" }} onClick={() => setShowTableBoard(false)}>
                           {translateLabel("Done selecting tables (")}{selectedTableIds.length})
                         </button>

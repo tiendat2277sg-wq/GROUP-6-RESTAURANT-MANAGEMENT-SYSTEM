@@ -166,7 +166,6 @@ export const menuImages = {
   combo6,
   combo8,
   combo10,
-  scanImage,
   omakaseExperience: combo8,
   signatureTasting: combo6,
   hero: menuHero,

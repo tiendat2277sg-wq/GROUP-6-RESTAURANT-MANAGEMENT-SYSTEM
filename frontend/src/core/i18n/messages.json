@@ -1725,7 +1725,7 @@
     "Build your own: includes 6 taco shells and a choice of up to three proteins": "Tự làm taco: gồm 6 vỏ bánh và chọn tối đa ba loại nhân",
     "(1 PROTEIN PAIR PAIR OF TACOS)": "(1 LOẠI NHÂN CHO MỖI CẶP TACO)",
     "TUNA | SALMON | YELLOWTAIL | LOBSTER* | WAGYU*": "CÁ NGỪ | CÁ HỒI | CÁ CAM | TÔM HÙM* | WAGYU*",
-    "*ADDITIONAL CHARGES APPLY FOR LOBSTER ($3.00 PER TACO) AND WAGYU ($12.00 PER TACO)": "*PHỤ THU TÔM HÙM ($3.00 MỖI TACO) VÀ WAGYU ($12.00 MỖI TACO)",
+    "*ADDITIONAL CHARGES APPLY FOR LOBSTER (75.000 VND PER TACO) AND WAGYU (300.000 VND PER TACO)": "*PHỤ THU TÔM HÙM (75.000 VND MỖI TACO) VÀ WAGYU (300.000 VND MỖI TACO)",
     "COLD DISHES": "MÓN NGUỘI",
     "DISPENSE BARBACK": "PHỤ TÁ QUẦY BAR",
     "Three day training. Pay Rate $17.50 per hour. After pass training, $21–24 per hour. These are non-tipped positions with growth opportunities.": "Đào tạo ba ngày, lương $17.50/giờ. Sau đào tạo: $21–24/giờ. Vị trí không nhận tiền tip, có cơ hội thăng tiến.",
@@ -4150,6 +4150,7 @@
     "Kitchen is preparing items": "Bếp đang chế biến",
     "Order sent to kitchen": "Đơn đã gửi xuống bếp",
     "Order placed; not yet cooking": "Đã gọi món, chưa nấu",
-    "tight fit": "vừa khít"
+    "tight fit": "vừa khít",
+    "BILL PAYMENT": "THANH TOÁN HOÁ ĐƠN"
   }
 }

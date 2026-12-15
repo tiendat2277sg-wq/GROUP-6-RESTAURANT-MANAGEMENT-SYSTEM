@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Star, CheckCircle } from "lucide-react";
 import { submitReview } from "../services/reservationApi.js";
 import "../styles/ReservationSuccessPanel.css";

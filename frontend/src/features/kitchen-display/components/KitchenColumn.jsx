@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
 import KitchenTicketCard from './KitchenTicketCard';
 
 export default function KitchenColumn({ title, count, color, tickets, onStatusUpdated }) {

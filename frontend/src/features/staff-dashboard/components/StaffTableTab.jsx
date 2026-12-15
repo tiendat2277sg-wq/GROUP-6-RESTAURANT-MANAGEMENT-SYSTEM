@@ -2,7 +2,6 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { createContext, useContext, useCallback, useMemo, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { QRCodeSVG as QRCode } from "qrcode.react";
 import TableQrOrderLink from "@/components/common/TableQrOrderLink.jsx";
 import TableReleaseIndicator from "@/components/common/TableReleaseIndicator.jsx";
 import TableStageIndicator from "@/components/common/TableStageIndicator.jsx";

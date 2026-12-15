@@ -234,10 +234,12 @@ function MenuHistoryDrawer({ isOpen, onClose }) {
                     <span className="text-gray-500">{translateLabel("Subtotal")}</span>
                     <span className="font-medium text-gray-900">{formatVND(history.summary.subtotal)}</span>
                   </div>
+                  {Number(history.summary.prepaidDeposit) > 0 && (
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-gray-500">{translateLabel("Prepaid Deposit")}</span>
                     <span className="font-bold text-emerald-600">-{formatVND(history.summary.prepaidDeposit)}</span>
                   </div>
+                  )}
                   <div className="h-px bg-gray-100 my-2"></div>
                   <div className="flex justify-between items-center text-base">
                     <span className="font-bold text-gray-900">{translateLabel("Remaining to Pay")}</span>

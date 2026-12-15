@@ -1,5 +1,4 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from "react";
 
 export function Pagination({ currentPage, totalPages, onPageChange, totalCount, limit = 10 }) {
   const { translateLabel } = useLanguage();

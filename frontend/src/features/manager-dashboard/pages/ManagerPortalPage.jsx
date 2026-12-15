@@ -1,16 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, Route, Routes, useOutletContext, useLocation } from "react-router-dom";
 import "../styles/manager-dashboard.css";
-import {
-  Skeleton,
-  KpiSkeleton,
-  TableSkeleton,
-  CardGridSkeleton,
-  DashboardSkeleton,
-  SkeletonPresence,
-  fadeScaleVariants,
-  listContainerVariants,
-} from "@/components/ui/Skeleton";
+import { Skeleton, KpiSkeleton, TableSkeleton, CardGridSkeleton, DashboardSkeleton, fadeScaleVariants } from "@/components/ui/Skeleton";
 import { motion, AnimatePresence } from "framer-motion";
 
 import NotFound from "@/pages/NotFound.jsx";

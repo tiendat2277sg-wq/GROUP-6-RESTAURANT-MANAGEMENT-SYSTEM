@@ -1,5 +1,5 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Calendar, ChevronLeft, ChevronRight, AlertCircle, X } from "lucide-react";
 import "../styles/custom-datepicker.css";
 

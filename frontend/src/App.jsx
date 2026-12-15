@@ -23,7 +23,7 @@ import NotFound from "@/pages/NotFound";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import FloatingActionButtons from "@/components/common/FloatingActionButtons";
-import { ProfileModal, Register, VerifyEmail } from "@/features/auth";
+import { ProfileModal, VerifyEmail } from "@/features/auth";
 import { saveAuthUser } from "@/core/api";
 import { useAuth } from "@/features/auth/context/AuthContext";
 

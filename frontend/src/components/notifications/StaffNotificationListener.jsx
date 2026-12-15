@@ -1,9 +1,8 @@
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { useSocket } from "@/core/socket/SocketContext.jsx";
 import { useAuth } from "@/features/auth/context/AuthContext.jsx";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { apiPatch } from "@/core/api/httpClient.js";
 
 export default function StaffNotificationListener({ user, isAuthenticated }) {
   const { socket } = useSocket();

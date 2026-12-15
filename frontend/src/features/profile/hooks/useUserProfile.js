@@ -373,7 +373,7 @@ export function useUserProfile(user, onUserUpdate) {
           if (error?.message && !error.message.includes("Validation failed")) {
             throw error;
           }
-          throw new Error(error?.message || "Could not save phone number.");
+          throw new Error(error?.message || "Could not save phone number.", { cause: error });
         }
       }
 

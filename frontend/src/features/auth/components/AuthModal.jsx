@@ -6,7 +6,6 @@ import OtpVerification from "./OtpVerification";
 import ForgotPasswordForm from "./ForgotPasswordForm";
 import ResetPasswordForm from "./ResetPasswordForm";
 import FirstLoginResetForm from "./FirstLoginResetForm";
-import { blurActiveElement } from "../utils/authHelpers.js";
 import "@/features/auth/styles/auth.css";
 import "@/features/auth/styles/authModal.css";
 import "@/features/auth/styles/fukuAuth.css";
