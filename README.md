@@ -11,7 +11,7 @@ Bản này chạy SQL Server local, email lưu vào file, QR tạo trên máy; G
 
 Mật khẩu ban đầu: `Local@2026!` (đổi sau khi đăng nhập).
 
-| Vai trò | Email |
+| Vai trò | Email|
 |---|---|
 | Admin | datadmin, huyadmin, phucadmin, hungadmin, phatadmin `@fuku.vn` |
 | Manager | datmanager, huymanager, phucmanager, hungmanager, phatmanager `@fuku.vn` |
