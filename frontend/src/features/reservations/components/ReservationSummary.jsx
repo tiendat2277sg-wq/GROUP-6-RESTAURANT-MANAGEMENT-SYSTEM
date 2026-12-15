@@ -4,11 +4,18 @@ import PreorderDashboardModal from "./PreorderDashboardModal.jsx";
 import { formatVND } from "@/core/utils/formatCurrency.js";
 import { apiPost } from "@/core/api/httpClient";
 import { getAreaDeposit } from "../../../../../shared/reservationDeposit.js";
+const isViLang = () =>
+  typeof document === "undefined" || (document.documentElement.lang || "vi").toLowerCase().startsWith("vi");
+
 function formatDate(dateStr) {
   if (!dateStr) return "—";
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString(undefined, {
+  if (isViLang()) {
+    // e.g. "Thứ Ba, 15/12/2026"
+    return d.toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+  }
+  return d.toLocaleDateString("en-US", {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -19,6 +26,7 @@ function formatDate(dateStr) {
 function formatTime(timeStr) {
   if (!timeStr) return "—";
   const [h, m] = timeStr.split(":").map(Number);
+  if (isViLang()) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
   const ampm = h >= 12 ? "PM" : "AM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, "0")} ${ampm}`;

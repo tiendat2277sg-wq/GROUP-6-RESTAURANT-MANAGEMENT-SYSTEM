@@ -224,7 +224,7 @@ export function deriveKpisForRange(baseKpis, dailyRevenueSeries, dateRange, demo
 
   return baseKpis.map(kpi => {
     if (kpi.id === "revenue") return { ...kpi, value: totalRev, label: "Total Revenue", trend:{dir:'flat',text:'Selected period total'} };
-    if (kpi.id === "reservations") return { ...kpi, value: totalRes, label:'Reservations in selected period', trend:{dir:'flat',text:'Selected period total'} };
+    if (kpi.id === "reservations") return { ...kpi, value: totalRes, label:'Active reservations in selected period (excl. cancelled)', trend:{dir:'flat',text:'Selected period total'} };
     return kpi;
   });
 }

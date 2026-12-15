@@ -1,4 +1,5 @@
 import { monthlyPayroll } from "../controllers/payrollController.js";
+import { receiptRows } from "../services/receiptRows.js";
 import express from "express";
 import multer from "multer";
 import {uploadStorage,persistUpload,cloudStorage} from "../storage.js";
@@ -1053,10 +1054,9 @@ router.get("/reports/revenue", managementReport, async (_req, res) => {
         WHERE type = 'P' AND number <= 1095
       ) d
       LEFT JOIN (
-        SELECT CAST(paid_at AS DATE) AS paid_date, SUM(amount_paid - COALESCE(change_given,0)) AS revenue
-        FROM dbo.Payments
-        WHERE payment_status = N'Completed'
-          AND paid_at >= DATEADD(day, -1095, CAST(SYSDATETIME() AS DATE))
+        SELECT CAST(paid_at AS DATE) AS paid_date, SUM(amount) AS revenue
+        FROM (${receiptRows}) receipts
+        WHERE paid_at >= DATEADD(day, -1095, CAST(SYSDATETIME() AS DATE))
         GROUP BY CAST(paid_at AS DATE)
       ) p ON d.date_day = p.paid_date
       LEFT JOIN (

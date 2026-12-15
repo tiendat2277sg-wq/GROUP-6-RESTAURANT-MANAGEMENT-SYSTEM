@@ -91,7 +91,7 @@ export default function AdminLayout({ currentUser, onSignOut }) {
 
         <main className="sfx-canvas">
           <Suspense fallback={<div aria-busy="true" style={{ minHeight: "40vh" }} />}>
-            <Outlet />
+            <Outlet context={{ headerSearch: search }} />
           </Suspense>
         </main>
       </div>

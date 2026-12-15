@@ -124,20 +124,29 @@ export const getAllReservations = async (req, res) => {
       queryParams.push(endDate);
     }
 
-    // Filter by search
+    // Filter by search (accent-insensitive: "nguyen" finds "Nguyễn", "do duy" finds "Đỗ Duy")
     if (search) {
+      const fold = (col) =>
+        `REPLACE(REPLACE(${col}, N'đ', N'd'), N'Đ', N'D') COLLATE Latin1_General_100_CI_AI`;
       whereConditions.push(`(
         CAST(r.reservation_id AS VARCHAR) LIKE ? OR
-        ua.full_name LIKE ? OR
-        r.contact_name LIKE ? OR
+        ${fold("ua.full_name")} LIKE ? OR
+        ${fold("r.contact_name")} LIKE ? OR
         ua.phone LIKE ? OR
         r.contact_phone LIKE ? OR
-        ua.email LIKE ? OR
-        r.contact_email LIKE ?
+        ${fold("ua.email")} LIKE ? OR
+        ${fold("r.contact_email")} LIKE ?
       )`);
       const cleanSearch = String(search).trim().replace(/^#+/, "");
-      const searchWild = `%${cleanSearch}%`;
-      queryParams.push(searchWild, searchWild, searchWild, searchWild, searchWild, searchWild, searchWild);
+      const foldedSearch = cleanSearch
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d").replace(/Đ/g, "D");
+      const wild = (v) => `%${v.replace(/[\[%_]/g, (c) => `[${c}]`)}%`;
+      queryParams.push(
+        wild(cleanSearch), wild(foldedSearch), wild(foldedSearch),
+        wild(cleanSearch), wild(cleanSearch),
+        wild(foldedSearch), wild(foldedSearch)
+      );
     }
 
     const whereClause = whereConditions.join(" AND ");
