@@ -13,8 +13,8 @@ function TableStageIndicator({ table, compact = false }) {
   return (
     <span className={`table-stage${compact ? " table-stage--compact" : ""}`}>
       <span className="table-stage__label">{translateLabel("Stage")}</span>
-      <strong className="table-stage__value">{table.course_stage}</strong>
-      {!compact ? <small className="table-stage__detail">{detail}</small> : null}
+      <strong className="table-stage__value">{translateLabel(table.course_stage)}</strong>
+      {!compact ? <small className="table-stage__detail">{translateLabel(detail)}</small> : null}
     </span>
   );
 }

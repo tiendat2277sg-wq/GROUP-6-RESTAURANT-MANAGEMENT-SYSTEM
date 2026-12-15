@@ -4138,6 +4138,18 @@
     "Could not verify the table session.": "Không thể xác minh phiên bàn.",
     "You can review an order after it has been paid.": "Bạn chỉ có thể đánh giá sau khi đơn đã được thanh toán.",
     "Could not complete the menu request.": "Không thể hoàn tất yêu cầu thực đơn.",
-    "Request failed. Please try again.": "Yêu cầu thất bại. Vui lòng thử lại."
+    "Request failed. Please try again.": "Yêu cầu thất bại. Vui lòng thử lại.",
+    "Await check-in": "Chờ nhận bàn",
+    "Due": "Hẹn lúc",
+    "overdue": "quá giờ",
+    "Bill Requested": "Đã yêu cầu thanh toán",
+    "Waiting for order": "Chờ gọi món",
+    "Bill requested; awaiting payment": "Đã yêu cầu thanh toán, chờ thanh toán",
+    "All active items served": "Đã phục vụ hết món",
+    "Kitchen item ready for service": "Món đã sẵn sàng để phục vụ",
+    "Kitchen is preparing items": "Bếp đang chế biến",
+    "Order sent to kitchen": "Đơn đã gửi xuống bếp",
+    "Order placed; not yet cooking": "Đã gọi món, chưa nấu",
+    "tight fit": "vừa khít"
   }
 }
