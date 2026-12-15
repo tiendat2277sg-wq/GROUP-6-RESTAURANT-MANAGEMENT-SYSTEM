@@ -980,6 +980,21 @@ export default function ReservationDetails({
     if (onUpdateForm) onUpdateForm('guests', newVal);
   };
 
+  // Clear a field's validation message as soon as its value becomes valid (instead of waiting for the next submit).
+  useEffect(() => {
+    setErrors((prev) => {
+      if (!prev || Object.keys(prev).length === 0) return prev;
+      const next = { ...prev };
+      if (next.startTime && form.startTime) delete next.startTime;
+      if (next.date && form.date) delete next.date;
+      if (next.fullName && form.fullName && form.fullName.trim()) delete next.fullName;
+      if (next.phone && form.phone && isValidVietnamPhone(form.phone)) delete next.phone;
+      if (next.email && form.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) delete next.email;
+      if (next.guests && form.guests !== '' && Number(form.guests) >= 1 && Number(form.guests) <= 10) delete next.guests;
+      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+    });
+  }, [form.startTime, form.date, form.fullName, form.phone, form.email, form.guests]);
+
   const handleConfirmSummary = async (e) => {
     if (e) e.preventDefault();
     if (isTransitioningRef.current) {
@@ -1262,7 +1277,7 @@ export default function ReservationDetails({
             ) : (
               <div style={{ padding: "1rem", border: "1px solid #ddd", borderRadius: "8px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <p className="rd-selected-table" style={{ margin: 0, fontWeight: 500, fontSize: "0.9rem" }}>
-                  {translateLabel("Selected table")}{selectedTableIds.length > 1 ? "s" : ""}: {selectedTableIds.map((id) => tables?.find((t) => Number(t.table_id) === Number(id))?.display_label || id).join(", ")}{isMultiTableSelection ? ` · ${selectedCapacity}/${form.guests || 0} ${translateLabel("seats")}` : ""}
+                  {translateLabel("Selected table")}{selectedTableIds.length > 1 ? "s" : ""}: {selectedTableIds.map((id) => tables?.find((t) => Number(t.table_id) === Number(id))?.display_label || id).join(", ")}{isMultiTableSelection ? ` · ${selectedCapacity} ${translateLabel("seats")} (${form.guests || 0} ${String(translateLabel("guests")).toLowerCase()})` : ""}
                 </p>
                 <button
                   type="button"

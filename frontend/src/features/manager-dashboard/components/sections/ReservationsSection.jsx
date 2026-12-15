@@ -67,7 +67,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [kpiCounts, setKpiCounts] = useState({ pending: 0, completed: 0, lost: 0 });
+  const [kpiCounts, setKpiCounts] = useState({ total: null, pending: 0, completed: 0, lost: 0, active: 0 });
   const [active, setActive] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
@@ -174,10 +174,16 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
         if (params.startDate) { kpiParams.startDate = params.startDate; kpiParams.endDate = params.endDate; }
         const all = await fetchAllReservations(user?.userId || user?.user_id, kpiParams);
         if (all?.source === "api" && Array.isArray(all.data)) {
+          const pending = all.data.filter((x) => x.reservation_status === "Pending Request").length;
+          const completed = all.data.filter((x) => x.reservation_status === "Completed").length;
+          const lost = all.data.filter((x) => x.reservation_status === "Cancelled" || x.reservation_status === "No Show").length;
+          // Every KPI card counts the same set (whole date range, ignoring search/status), so the cards always add up.
           setKpiCounts({
-            pending: all.data.filter((x) => x.reservation_status === "Pending Request").length,
-            completed: all.data.filter((x) => x.reservation_status === "Completed").length,
-            lost: all.data.filter((x) => x.reservation_status === "Cancelled" || x.reservation_status === "No Show").length,
+            total: all.data.length,
+            pending,
+            completed,
+            lost,
+            active: Math.max(0, all.data.length - pending - completed - lost),
           });
         }
       } catch (_) { /* keep previous KPI counts */ }
@@ -199,7 +205,7 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
   const filtered = reservationList;
 
   /* ── KPI counts (now using totalCount from server for total bookings) ── */
-  const kpiTotalBookings = totalCount;
+  const kpiTotalBookings = kpiCounts.total ?? totalCount;
   const kpiPendingRequests = kpiCounts.pending;
   const kpiCompleted = kpiCounts.completed;
   const kpiLostBookings = kpiCounts.lost;
@@ -517,6 +523,14 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
           </div>
           <p className="sfx-kpi__value">{kpiLostBookings}</p>
           <p className="sfx-kpi__label">{translateLabel("Lost Reservations")}</p>
+        </article>
+
+        <article className="sfx-kpi sfx-kpi--blue">
+          <div className="sfx-kpi__top">
+            <span className="sfx-kpi__icon" aria-hidden="true"><Icon name="clock" size={18} /></span>
+          </div>
+          <p className="sfx-kpi__value">{kpiCounts.active}</p>
+          <p className="sfx-kpi__label">{translateLabel("Upcoming / In progress")}</p>
         </article>
       </div>
 
@@ -1304,11 +1318,11 @@ function ReservationsSection({ reservations, setReservations, setTables, toast }
                               {hist.notes && (
                                 typeof hist.notes === "string" ? (
                                   <div className="sfx-reservations__timeline-reason">
-                                    {translateLabel("Reason:")} {hist.notes}
+                                    {translateLabel("Reason:")} {translateLabel(hist.notes)}
                                   </div>
                                 ) : (hist.notes.cancel_reason || hist.notes.reject_reason || hist.notes.reason) ? (
                                   <div className="sfx-reservations__timeline-reason">
-                                    {translateLabel("Reason:")} {hist.notes.cancel_reason || hist.notes.reject_reason || hist.notes.reason}
+                                    {translateLabel("Reason:")} {translateLabel(String(hist.notes.cancel_reason || hist.notes.reject_reason || hist.notes.reason))}
                                   </div>
                                 ) : null
                               )}

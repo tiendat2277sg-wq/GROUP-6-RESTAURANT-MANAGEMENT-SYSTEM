@@ -58,13 +58,15 @@ const coldDishes = [
   { title: 'WAGYU TATAKI WITH PONZU (2OZ)', price: '80' },
 ];
 
+const fmtUsd = (v) => (/^\d+(\.\d+)?$/.test(String(v).trim()) ? `$${String(v).trim()}` : v);
+
 function MenuItem({ title, description, price, simple = false }) {
   const { translateLabel } = useLanguage();
   if (simple) {
     return (
       <div className="takeout-menu__item takeout-menu__item--simple">
         <p className="takeout-menu__item-title">{translateLabel(title)}</p>
-        <div className="takeout-menu__item-price">{price}</div>
+        <div className="takeout-menu__item-price">{fmtUsd(price)}</div>
       </div>
     );
   }
@@ -75,7 +77,7 @@ function MenuItem({ title, description, price, simple = false }) {
         <p className="takeout-menu__item-title">{translateLabel(title)}</p>
         {description ? <p className="takeout-menu__item-description">{translateLabel(description)}</p> : null}
       </div>
-      <div className="takeout-menu__item-price">{price}</div>
+      <div className="takeout-menu__item-price">{fmtUsd(price)}</div>
     </div>
   );
 }
@@ -111,7 +113,7 @@ function TakeOutMenu() {
             <p className="takeout-menu__item-description">
               {translateLabel("SASHIMI SALAD, ASSORTED SUSHI, BLACK COD WITH MISO, TENDERLOIN ANTICUCHO & MISO SOUP")}
             </p>
-            <div className="takeout-menu__item-price">59</div>
+            <div className="takeout-menu__item-price">$59</div>
           </div>
         </div>
 

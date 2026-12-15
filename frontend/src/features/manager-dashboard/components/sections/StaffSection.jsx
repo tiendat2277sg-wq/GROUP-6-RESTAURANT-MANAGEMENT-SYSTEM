@@ -82,7 +82,7 @@ const EMPTY_REVIEW = { rating: "5", notes: "" };
 const EMPTY_GRANT  = { role_id: 2 };
 
 // ═════════════════════════════════════════════════════════════════════════════
-function StaffSection({ toast, hideHeader = false }) {
+function StaffSection({ toast, hideHeader = false, externalSearch }) {
   const { translateLabel } = useLanguage();
   const { currentUser } = useManagerPortal();
   const callerRoleId = currentUser?.role_id;
@@ -95,6 +95,10 @@ function StaffSection({ toast, hideHeader = false }) {
   const [loading, setLoading]       = useState(true);
   const [filterTab, setFilterTab]   = useState("all");
   const [searchQ, setSearchQ]       = useState("");
+  // Optional search text pushed from a parent (e.g. the admin header search box).
+  useEffect(() => {
+    if (typeof externalSearch === "string") setSearchQ(externalSearch);
+  }, [externalSearch]);
 
   // ── Modal state ───────────────────────────────────────────────────────────
   const [editModal, setEditModal]           = useState(null);  // employee row | null
@@ -393,7 +397,7 @@ function StaffSection({ toast, hideHeader = false }) {
             <div className="sfx-kpi__top">
               <span className="sfx-kpi__icon" aria-hidden="true"><Icon name={kpi.icon} size={18} /></span>
             </div>
-            <p className="sfx-kpi__value">{kpi.value}</p>
+            <p className="sfx-kpi__value">{loading ? "—" : kpi.value}</p>
             <p className="sfx-kpi__label">{translateLabel(kpi.label)}</p>
           </article>
         ))}

@@ -108,13 +108,15 @@ const dinnerVegetables = [
   { title: "TOFU & VEGETABLE SPICY GARLIC", price: "25" },
 ];
 
+const fmtUsd = (v) => (/^\d+(\.\d+)?$/.test(String(v).trim()) ? `$${String(v).trim()}` : v);
+
 function MenuItem({ title, description, price, simple = false }) {
   const { translateLabel } = useLanguage();
   if (simple) {
     return (
       <div className="takeout-menu__item takeout-menu__item--simple">
         <p className="takeout-menu__item-title">{translateLabel(title)}</p>
-        <span className="takeout-menu__item-price">{price}</span>
+        <span className="takeout-menu__item-price">{fmtUsd(price)}</span>
       </div>
     );
   }
@@ -127,7 +129,7 @@ function MenuItem({ title, description, price, simple = false }) {
           <p className="takeout-menu__item-description">{translateLabel(description)}</p>
         ) : null}
       </div>
-      <span className="takeout-menu__item-price">{price}</span>
+      <span className="takeout-menu__item-price">{fmtUsd(price)}</span>
     </div>
   );
 }
@@ -148,7 +150,7 @@ function LunchMenu() {
             {translateLabel("Sashimi salad, assorted sushi, black cod with miso, tenderloin anticucho & miso soup")}
           </p>
           <span className="takeout-menu__item-price takeout-menu__item-price--center">
-            59
+            $59
           </span>
         </div>
       </div>

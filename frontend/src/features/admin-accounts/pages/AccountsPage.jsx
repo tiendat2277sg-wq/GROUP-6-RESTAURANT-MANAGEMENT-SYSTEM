@@ -1,5 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
-import React from 'react';
+import React, { useEffect } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Pagination } from '@/components/ui/Pagination';
 import { Users, UserCheck, UserX, Star, Clock, Calendar } from 'lucide-react';
@@ -61,6 +62,13 @@ export default function AccountsPage() {
     filteredData,
     loadData,
   } = useAdminAccounts();
+
+  // The admin header search box feeds this page's search (it used to be ignored).
+  const outletCtx = useOutletContext();
+  const headerSearch = outletCtx?.headerSearch;
+  useEffect(() => {
+    if (typeof headerSearch === 'string') setSearch(headerSearch);
+  }, [headerSearch, setSearch]);
 
   const customerKpis = React.useMemo(() => {
     const custs = accounts.filter((a) => a.account_type === 'customer');
@@ -202,6 +210,7 @@ export default function AccountsPage() {
           <StaffSection
             toast={(msg, type) => toast({ type: type === 'error' ? 'error' : 'success', message: msg })}
             hideHeader={true}
+            externalSearch={headerSearch}
           />
         </ManagerPortalContext.Provider>
       ) : (
@@ -216,7 +225,7 @@ export default function AccountsPage() {
                       <IconComponent size={18} />
                     </span>
                   </div>
-                  <p className="sfx-kpi__value">{kpi.value}</p>
+                  <p className="sfx-kpi__value">{loading ? "—" : kpi.value}</p>
                   <p className="sfx-kpi__label">{translateLabel(kpi.label)}</p>
                 </article>
               );

@@ -1,6 +1,7 @@
 import { revokeUserRealtime } from "../socket.js";
 import { getRawPool } from '../db.js';
 import sql from '../sql-driver.js';
+import { receiptRows } from '../services/receiptRows.js';
 
 
 
@@ -22,7 +23,7 @@ export const getDashboardStats = async (req, res) => {
             pool.request().query("SELECT COUNT(*) as count FROM dbo.StaffProfiles WHERE employment_status = 'Active'"),
             pool.request().query("SELECT COUNT(*) as count FROM dbo.AuditLogs WHERE CAST(created_at AS DATE) = CAST(SYSDATETIME() AS DATE)"),
             pool.request().query("SELECT COUNT(*) as count FROM dbo.Reservations WHERE created_at >= DATEADD(day, -30, SYSDATETIME())"),
-            pool.request().query("SELECT ISNULL(SUM(amount_paid-COALESCE(change_given,0)), 0) as total FROM dbo.Payments WHERE paid_at >= DATEADD(day, -30, SYSDATETIME()) AND payment_status = 'Completed'"),
+            pool.request().query(`SELECT ISNULL(SUM(amount), 0) as total FROM (${receiptRows}) receipts WHERE paid_at >= DATEADD(day, -30, SYSDATETIME())`),
             pool.request().query("SELECT COUNT(*) as count FROM dbo.CustomerReviews WHERE overall_rating <= 3"),
             pool.request().query(`SELECT COUNT(*) count FROM dbo.StaffProfiles sp
               CROSS APPLY (SELECT TOP 1 rating FROM dbo.PerformanceReviews pr WHERE pr.staff_id=sp.staff_id ORDER BY review_date DESC,created_at DESC,review_id DESC) latest

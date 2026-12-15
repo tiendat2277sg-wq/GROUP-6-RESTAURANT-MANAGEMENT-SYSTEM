@@ -1,13 +1,6 @@
 import { getRawPool } from '../db.js';
 import sql from '../sql-driver.js';
-
-// Checkout writes only the remaining balance to Payments after staff collect shares.
-const receiptRows = `
-    SELECT paid_at, amount_paid-COALESCE(change_given,0) AS amount
-    FROM dbo.Payments WHERE payment_status=N'Completed'
-    UNION ALL
-    SELECT paid_at, split_amount FROM dbo.BillSplits WHERE payment_status=N'Paid' AND paid_at IS NOT NULL
-`;
+import { receiptRows } from '../services/receiptRows.js';
 
 // GET /api/admin/analytics/reservations
 export const getReservationsAnalytics = async (req, res) => {
