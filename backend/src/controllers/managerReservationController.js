@@ -604,24 +604,7 @@ export const confirmReservation = async (req, res) => {
           message: `Reservation #${reservationId} was confirmed.`,
         });
 
-        try {
-          const shiftData = await resolveShift(reservation.reservation_start_at);
-          if (shiftData?.shift_name) {
-            io.to(`room:staff:${shiftData.shift_name}`).emit("shift_booking_update", {
-              reservation_id: reservationId,
-              customer_name: reservation.customer_name,
-              customer_phone: reservation.customer_phone,
-              reservation_start_at: reservation.reservation_start_at,
-              guest_count: reservation.guest_count,
-              preferred_area: reservation.preferred_area ?? "General",
-              assigned_tables: assignedTableNumbers,
-              special_request: reservation.special_request,
-              shift_name: shiftData.shift_name,
-            });
-          }
-        } catch (shiftErr) {
-          console.error("[confirmReservation] resolveShift (non-fatal):", shiftErr.message);
-        }
+        // Per-shift staff notifications were removed (resolveShift no longer exists).
 
         if (reservation.customer_id) {
           io.to(`customer_${reservation.customer_id}`).emit("reservation:processed", {

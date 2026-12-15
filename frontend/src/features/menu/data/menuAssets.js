@@ -62,6 +62,11 @@ export function resolveDishImage(imagePath, dishName = '') {
   if (normName.includes('yellowtail') || normName.includes('jalapeno')) return menuYellowtailJalapeno;
   if (normName.includes('toro') || normName.includes('tartare')) return menuToroTartare;
   if (normName.includes('fluke')) return menuFlukeSashimi;
+  // "SAKE NIGIRI" is salmon nigiri, not the sake drink: match it before the sake rule below.
+  if (normName.includes('sake nigiri') || normName.includes('nigiri ca hoi')) {
+    const nigiri = globImages['/src/assets/images/menu/dish-king-salmon-nigiri.jpg'];
+    if (nigiri) return nigiri;
+  }
   if (normName.includes('salmon')) return menuSalmonNewStyle;
   if (normName.includes('black cod')) return menuBlackCodMiso;
   if (normName.includes('rock shrimp')) return menuRockShrimpTempura;

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import nodemailer from "nodemailer";
+import pool from "./db.js";
 import "./config.js";
 import {
   OTP_EXPIRES_IN_SECONDS,
