@@ -6,7 +6,7 @@ if not exist dist\index.html (
   runtime\node.exe node_modules\vite\bin\vite.js build frontend
   if errorlevel 1 exit /b 1
 )
-echo Phurai Local: http://localhost:5001
+echo FUKU Local: http://localhost:5001
 echo Dong cua so hoac Ctrl+C de dung.
 runtime\node.exe backend\src\index.js --local-only
 pause

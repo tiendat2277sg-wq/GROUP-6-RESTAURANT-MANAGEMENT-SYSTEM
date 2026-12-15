@@ -331,7 +331,7 @@ IF COL_LENGTH('dbo.UserAccounts','session_version') IS NULL
       // errors even though both batches are individually idempotent.
       await adminBatch;
       await schemaBatch;
-      const sessionMigration = new URL("../../database/migrations/003_realtime_session_versions.sql", import.meta.url);
+      const sessionMigration = new URL("../../database/migrations/005_realtime_session_versions.sql", import.meta.url);
       await pool.request().batch(await readFile(sessionMigration, "utf8"));
       const intentMigration = new URL("../../database/2026-11-08-payment-intents.sql", import.meta.url);
       await pool.request().batch(await readFile(intentMigration, "utf8"));
