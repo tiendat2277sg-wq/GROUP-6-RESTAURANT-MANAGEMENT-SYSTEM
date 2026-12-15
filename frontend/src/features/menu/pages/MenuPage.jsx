@@ -123,7 +123,7 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
     try {
       const res = await fetch('/api/public/qr-order/submit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(tableSession?.token ? { 'X-Table-Token': tableSession.token } : {}) },
         body: JSON.stringify({
           sessionId: tableSession.session_id,
           cartItems: items

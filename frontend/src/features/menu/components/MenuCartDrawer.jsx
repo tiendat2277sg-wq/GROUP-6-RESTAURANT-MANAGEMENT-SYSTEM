@@ -151,7 +151,7 @@ function MenuCartDrawer() {
 
   const executeCancel = async (itemId) => {
     try {
-      const res = await fetch(`/api/public/qr-order/items/${itemId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/public/qr-order/items/${itemId}`, { method: 'DELETE', headers: session?.token ? { 'X-Table-Token': session.token } : {} });
       const data = await res.json();
       if (data.success) {
         fetchHistory(); // Refresh history
@@ -171,7 +171,7 @@ function MenuCartDrawer() {
     try {
       const res = await fetch(`/api/public/qr-order/items/${itemId}/quantity`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(session?.token ? { 'X-Table-Token': session.token } : {}) },
         body: JSON.stringify({ quantity: newQuantity })
       });
       const data = await res.json();

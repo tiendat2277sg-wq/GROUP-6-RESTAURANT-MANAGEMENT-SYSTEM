@@ -66,7 +66,7 @@ router.post('/visual-search', visualSearchLimiter, async (req, res) => {
     }
     res.status(500).json({
       success: false,
-      message: error.message || 'Failed to analyze image.'
+      message: 'Failed to analyze image.'
     });
   }
 });

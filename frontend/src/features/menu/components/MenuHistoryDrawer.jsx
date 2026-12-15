@@ -62,7 +62,7 @@ function MenuHistoryDrawer({ isOpen, onClose }) {
   const handleCancelItem = async (itemId) => {
     if (!window.confirm("Are you sure you want to cancel this item?")) return;
     try {
-      const res = await fetch(`/api/public/qr-order/items/${itemId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/public/qr-order/items/${itemId}`, { method: 'DELETE', headers: session?.token ? { 'X-Table-Token': session.token } : {} });
       const data = await res.json();
       if (data.success) {
         fetchHistory(); // Refresh history

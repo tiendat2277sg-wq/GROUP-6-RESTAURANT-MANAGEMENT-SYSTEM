@@ -148,7 +148,7 @@ async function runTests() {
 
     // TEST 2: Cancel Item
     console.log(`\n3. Testing DELETE /api/public/qr-order/items/${pendingItemId}`);
-    const cancelRes = await fetch(`${API_BASE}/public/qr-order/items/${pendingItemId}`, { method: 'DELETE' });
+    const cancelRes = await fetch(`${API_BASE}/public/qr-order/items/${pendingItemId}`, { method: 'DELETE', headers: { 'X-Table-Token': token } });
     const cancelData = await cancelRes.json();
     if (!cancelData.success) throw new Error('Cancel failed: ' + cancelData.message);
     
@@ -193,6 +193,8 @@ async function runTests() {
     console.log('✅ Webhook automation passed! (Order=Paid, Res=Completed, Table=Cleaning, Session=Closed)');
 
     // TEST 4: Customer Review
+    // Public reviews are only accepted for paid orders.
+    await pool.request().input('oid', sql.Int, qrOrderId).query(`UPDATE dbo.Orders SET order_status = N'Paid' WHERE order_id = @oid`);
     console.log(`\n5. Testing POST /api/public/reviews/${qrOrderId}`);
     const reviewRes = await fetch(`${API_BASE}/public/reviews/${qrOrderId}`, {
         method: 'POST',

@@ -593,7 +593,7 @@ router.post("/auth/google", async (req, res) => {
     return res.json(await beginEmailSignIn(row, "google"));
   } catch (error) {
     console.error("Google Auth Crash:", error);
-    return res.status(error.status || 500).json({ success: false, message: error.message });
+    return res.status(error.status || 500).json({ success: false, message: error.status && error.status < 500 ? error.message : "Request failed. Please try again." });
   }
 });
 
@@ -609,7 +609,7 @@ router.post("/auth/google-register", async (req, res) => {
     return res.json(await beginEmailSignIn(row, "google"));
   } catch (error) {
     console.error("Google register failed:", error);
-    return res.status(error.status || 500).json({ message: error.message || "Google registration failed." });
+    return res.status(error.status || 500).json({ message: error.status && error.status < 500 ? error.message : "Google registration failed." });
   }
 });
 

@@ -500,6 +500,7 @@ export async function syncMenu(req, res) {
     res.json({ success: true, message: "Menu synchronized perfectly." });
   } catch (error) {
     console.error("Sync failed:", error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error("[menu] error:", error?.message);
+    res.status(500).json({ success: false, message: "Could not complete the menu request." });
   }
 }

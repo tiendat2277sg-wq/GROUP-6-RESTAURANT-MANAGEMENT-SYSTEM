@@ -1969,7 +1969,7 @@ router.post("/reports/upload", managementReport, reportUpload.single("file"), as
     });
   } catch (error) {
     console.error("[POST /staff/reports/upload] Error:", error);
-    return res.status(500).json({ success: false, message: error.message || "Failed to upload report" });
+    return res.status(500).json({ success: false, message: "Failed to upload report" });
   }
 });
 

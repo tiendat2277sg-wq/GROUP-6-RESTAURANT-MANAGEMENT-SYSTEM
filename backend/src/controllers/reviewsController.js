@@ -27,10 +27,16 @@ export const submitOrderReviewPublic = async (req, res) => {
     // Check if order exists and get customer_id
     const orderResult = await pool.request()
       .input('orderId', sql.Int, orderId)
-      .query(`SELECT customer_id FROM dbo.Orders WHERE order_id = @orderId`);
+      .query(`SELECT customer_id, order_status FROM dbo.Orders WHERE order_id = @orderId`);
       
     if (orderResult.recordset.length === 0) {
       return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    // This endpoint has no login or table token, so only paid orders can be reviewed.
+    // Otherwise anyone could post a review for (or block the real review of) an order that is still open.
+    if (orderResult.recordset[0].order_status !== 'Paid') {
+      return res.status(409).json({ success: false, message: "You can review an order after it has been paid." });
     }
     
     // customer_id can be null for public QR sessions
