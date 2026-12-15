@@ -157,7 +157,7 @@ const EMPTY = {
   image_url: "",
 };
 
-function DishesSection({ dishes, setDishes, bestSellers, pendingAction, role, toast, dishSource }) {
+function DishesSection({ dishes, setDishes, bestSellers, pendingAction, role, toast, dishSource: _dishSource }) {
   const { translateLabel } = useLanguage();
   const dishList = asArray(dishes);
   const bestSellerList = asArray(bestSellers);

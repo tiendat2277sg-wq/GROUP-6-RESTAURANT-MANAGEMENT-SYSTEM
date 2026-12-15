@@ -582,7 +582,6 @@ function ReservationPage({
         customer_id: activeCustomerId,
         guest_count: form.guestCount,
         reservation_start_at: `${form.date}T${form.time}:00`,
-        durationMinutes: form.holdDurationMinutes || 30,
         reservation_end_at: selectedSeatingKind === "omakase"
           ? (() => {
               const [hh, mm] = String(form.time).split(":").map(Number);

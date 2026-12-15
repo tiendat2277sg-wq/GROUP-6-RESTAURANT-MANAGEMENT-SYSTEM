@@ -173,7 +173,7 @@ const DASHBOARD_ITEMS = [
 
 const SIDEBAR_ITEMS = DASHBOARD_ITEMS;
 
-const getWelcomeName = (profile = {}, user = {}) => resolveDisplayName(profile, user);
+const _getWelcomeName = (profile = {}, user = {}) => resolveDisplayName(profile, user);
 
 function formatDateOfBirthDisplay(value) {
   if (!value) return "Not set";
@@ -842,7 +842,7 @@ function ProfilePage({
     () => resolveDisplayName(profile ?? {}, user),
     [profile]
   );
-  const username = useMemo(
+  const _username = useMemo(
     () => resolveUsername(profile ?? {}, user),
     [profile]
   );
@@ -995,12 +995,12 @@ function ProfilePage({
     onSavePreferences?.({ coverTheme: themeId });
   };
 
-  const handleAccessibilityChange = (key, value) => {
+  const _handleAccessibilityChange = (key, value) => {
     setDraft((prev) => ({ ...(prev ?? buildDraft(profile)), [key]: value }));
     onSavePreferences?.({ [key]: value });
   };
 
-  const handleAddPreference = (value) => {
+  const _handleAddPreference = (value) => {
     setDraft((prev) => {
       const base = prev ?? buildDraft(profile);
       const next = new Set([...(base.preferences || []), value]);
@@ -1008,7 +1008,7 @@ function ProfilePage({
     });
   };
 
-  const handleRemovePreference = (value) => {
+  const _handleRemovePreference = (value) => {
     setDraft((prev) => {
       const base = prev ?? buildDraft(profile);
       return {

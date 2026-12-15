@@ -8,7 +8,7 @@ import { asArray } from "@/core/utils/asArray.js";
 
 const STATUS_KEYS = Object.keys(TABLE_STATUS_META);
 
-function TableMapSection({ tables, setTables, dataSource, toast }) {
+function TableMapSection({ tables, setTables, dataSource: _dataSource, toast }) {
   const { translateLabel } = useLanguage();
   const tableList = asArray(tables);
   const [areaFilter, setAreaFilter] = useState("all");

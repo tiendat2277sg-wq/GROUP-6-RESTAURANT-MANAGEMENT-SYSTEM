@@ -8,7 +8,7 @@ import { FormSkeleton } from '@/components/ui/Skeleton';
 
 export default function RestaurantInfo() {
   const { translateLabel } = useLanguage();
-  const [settings, setSettings] = useState([]);
+  const [_settings, setSettings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({

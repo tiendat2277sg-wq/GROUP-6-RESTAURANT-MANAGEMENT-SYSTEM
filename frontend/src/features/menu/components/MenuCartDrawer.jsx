@@ -219,7 +219,9 @@ function MenuCartDrawer() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || 'Failed to send order');
-        toast.success(translateLabel("Order sent to kitchen!"));
+        toast.success(translateLabel("Order sent to kitchen!"), {
+          style: { background: "#1e1e1e", color: "#fff", border: "1px solid #bf9a63", fontWeight: 600 },
+        });
         clearCart();
         setActiveTab('history'); // Switch to history tab after ordering!
       } else {

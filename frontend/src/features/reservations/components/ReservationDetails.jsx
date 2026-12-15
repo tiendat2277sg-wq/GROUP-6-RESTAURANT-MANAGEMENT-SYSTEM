@@ -4,7 +4,6 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom'; // HMR trigger
 import { useNavigate } from 'react-router-dom';
 import TableBoard from './choose-table/TableBoard.jsx';
-import BookingAlerts from './choose-time/BookingAlerts.jsx';
 import { validateTableCapacity } from '../utils/validateTableCapacity';
 import { isOmakaseAreaName } from '../utils/omakasePolicy.js';
 import { isValidVietnamPhone } from '@/features/auth/utils/authHelpers.js';
@@ -15,7 +14,7 @@ const MULTI_TABLE_PURPOSES = new Set([
   'birthday', 'business meeting', 'family gathering', 'special occasion', 'private party',
 ]);
 
-const addMinutesToTime = (timeStr, minsToAdd) => {
+const _addMinutesToTime = (timeStr, minsToAdd) => {
   if (!timeStr) return '';
   const [hh, mm] = timeStr.split(':').map(Number);
   const totalMins = hh * 60 + mm + Number(minsToAdd);
@@ -32,11 +31,12 @@ const getMins = (timeStr) => {
 
 // Service windows: lunch 10:00-15:00, dinner 17:00-22:00 (15:00-17:00 is the break).
 const SERVICE_WINDOWS = [[600, 900], [1020, 1320]];
-const isInsideServiceWindow = (startMins, durationMins = 0) =>
-  SERVICE_WINDOWS.some(([from, to]) => startMins >= from && startMins + durationMins <= to);
+// Dining time is not limited: only the START time has to fall inside a service window.
+const isInsideServiceWindow = (startMins) =>
+  SERVICE_WINDOWS.some(([from, to]) => startMins >= from && startMins < to);
 
 
-const getMinutesBetweenTimes = (startStr, endStr) => {
+const _getMinutesBetweenTimes = (startStr, endStr) => {
   if (!startStr || !endStr) return 0;
   const [sHH, sMM] = startStr.split(':').map(Number);
   const [eHH, eMM] = endStr.split(':').map(Number);
@@ -647,7 +647,7 @@ const SHOW_MULTI_TABLE_HINTS = false;
 export default function ReservationDetails({
   settings,
   onContinue,
-  onGoHome,
+  onGoHome: _onGoHome,
   initialForm,
   tables,
   selectedTableId,
@@ -659,7 +659,7 @@ export default function ReservationDetails({
   tablesLoading,
   isAuthenticated,
   onUpdateForm,
-  tableHoldMin = 15,
+  tableHoldMin: _tableHoldMin = 15,
   error
 }) {
   const { translateLabel } = useLanguage();
@@ -707,7 +707,7 @@ export default function ReservationDetails({
   };
 
   const initialDuration = getInitialDuration();
-  const isStaleEndTime = initialForm?.duration && Number(initialForm.duration) !== initialDuration;
+  const _isStaleEndTime = initialForm?.duration && Number(initialForm.duration) !== initialDuration;
 
   const [form, setForm] = useState({
     date: initialForm?.date || getTodayString(),
@@ -723,7 +723,7 @@ export default function ReservationDetails({
     phone: initialForm?.phone || '',
   });
 
-  const [isCustomEndTime, setIsCustomEndTime] = useState(false);
+  const [_isCustomEndTime, _setIsCustomEndTime] = useState(false);
   const [showTableBoard, setShowTableBoard] = useState(false);
   const [errors, setErrors] = useState({});
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -885,14 +885,12 @@ export default function ReservationDetails({
     const all = generateTimeOptions(openHour, closeHour, 15);
     const now = new Date();
     const currentMins = now.getHours() * 60 + now.getMinutes();
-    const guestsForDuration = Number(form.guests) || 1;
-    const diningMins = guestsForDuration <= 2 ? 60 : guestsForDuration <= 4 ? 90 : guestsForDuration <= 6 ? 105 : 120;
     return all.filter(time => {
-      if (!isInsideServiceWindow(getMins(time), diningMins)) return false;
+      if (!isInsideServiceWindow(getMins(time))) return false;
       if (isToday && getMins(time) <= currentMins) return false;
       return !isTimeConflicting(time);
     });
-  }, [openHour, closeHour, isClosedDay, isToday, tableBookings, isTimeConflicting, form.guests]);
+  }, [openHour, closeHour, isClosedDay, isToday, tableBookings, isTimeConflicting]);
 
   const getTimeUnavailableMessage = useCallback((timeStr) => {
     if (isClosedDay) return "Restaurant is closed on this date";
@@ -901,8 +899,7 @@ export default function ReservationDetails({
     }
     const tMinsForMsg = getMins(timeStr);
     if (tMinsForMsg < openHour * 60) return `Reservations start at ${String(openHour).padStart(2, '0')}:00`;
-    if (!isInsideServiceWindow(tMinsForMsg, 0)) return "FUKU is closed 15:00-17:00 and after 22:00";
-    if (!isInsideServiceWindow(tMinsForMsg, getDiningDuration(form.guests || 1))) return "Not enough time before the break or closing time";
+    if (!isInsideServiceWindow(tMinsForMsg)) return "FUKU is closed 15:00-17:00 and after 22:00";
     if (!form.guests) return "Select guests to continue";
     if (!selectedTableId) return "Select a table to check live availability";
     return "Time slot is unavailable for the selected table";
@@ -920,19 +917,11 @@ export default function ReservationDetails({
     if (onUpdateForm) onUpdateForm('duration', 30);
   }, [isOmakaseSelection, form.duration, onUpdateForm]);
 
-  const handleDurationChange = (newDurationStr) => {
-    const newDuration = Number(newDurationStr);
-    setForm(prev => ({ ...prev, duration: newDuration }));
-    if (onUpdateForm) {
-      onUpdateForm('duration', newDuration);
-    }
-  };
-
   const isCase3Invalid = (() => {
     return false;
   })();
 
-  const isTimeInvalid = (() => {
+  const _isTimeInvalid = (() => {
     if (form.guests > 10) return false;
     if (form.startTime) {
       const [sh, sm] = form.startTime.split(':').map(Number);
@@ -947,7 +936,7 @@ export default function ReservationDetails({
     return false;
   })();
 
-  const isDateInvalid = (() => {
+  const _isDateInvalid = (() => {
     if (!form.date) return false;
     return form.date < getTodayString() || form.date > getMaxDateString();
   })();
@@ -1035,18 +1024,13 @@ export default function ReservationDetails({
       const [sh, sm] = form.startTime.split(':').map(Number);
       if ((sh * 60 + sm) < 600) {
         newErrors.startTime = "The restaurant opens at 10:00 AM. Please choose a valid time.";
-      } else if (!isInsideServiceWindow(sh * 60 + sm, getDiningDuration(form.guests || 1))) {
-        newErrors.startTime = "FUKU serves 10:00-15:00 and 17:00-22:00. Please choose a time inside these hours (the stay must end before the break or closing time).";
+      } else if (!isInsideServiceWindow(sh * 60 + sm)) {
+        newErrors.startTime = "FUKU serves 10:00-15:00 and 17:00-22:00. Please choose a time inside these hours.";
       } else if (isToday && (sh * 60 + sm) <= (new Date().getHours() * 60 + new Date().getMinutes())) {
         newErrors.startTime = "Please choose a time later than the current time.";
       } else if (isTimeConflicting(form.startTime)) {
         newErrors.startTime = "This time slot is already booked, please select another time.";
       }
-    }
-
-    // Validate End Time / Duration
-    if (!form.duration) {
-      newErrors.duration = "Please select a hold duration.";
     }
 
     if (form.startTime) {
@@ -1346,31 +1330,10 @@ export default function ReservationDetails({
         </>
       )}
 
-      {form.guests !== '' && form.guests <= 10 && (
-        <div className="rd-field" ref={registerRef('duration')} style={{ marginTop: '1rem' }}>
-          <label>{translateLabel("DURATION")}</label>
-          <CustomSelect
-            value={isOmakaseSelection ? 30 : form.duration}
-            onChange={handleDurationChange}
-            disabled={isOmakaseSelection}
-            options={isOmakaseSelection
-              ? [{ value: 30, label: "2 hours 30 mins" }]
-              : [
-                { value: 15, label: "15 Mins" },
-                { value: 30, label: "30 Mins" },
-                { value: 45, label: "45 Mins" },
-                { value: 60, label: "60 Mins" }
-              ]}
-            className={errors.duration ? 'rd-select--error' : ''}
-          />
-          {isOmakaseSelection && (
-            <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', opacity: 0.75 }}>
-              {translateLabel("Omakase seating is a fixed 2 hours 30 minutes.")}
-            </p>
-          )}
-          {errors.duration && <p className="rd-error-message">{errors.duration}</p>}
-          {!isOmakaseSelection && <BookingAlerts duration={form.duration} />}
-        </div>
+      {isOmakaseSelection && form.guests !== '' && (
+        <p style={{ margin: '1rem 0 0', fontSize: '0.85rem', opacity: 0.75 }}>
+          {translateLabel("Omakase seating takes about 2 hours 30 minutes (estimate, not a time limit).")}
+        </p>
       )}
 
       <div className="rd-field" ref={registerRef('diningPurpose')}>

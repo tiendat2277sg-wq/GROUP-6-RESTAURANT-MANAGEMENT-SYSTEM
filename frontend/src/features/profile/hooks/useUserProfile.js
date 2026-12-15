@@ -393,12 +393,12 @@ export function useUserProfile(user, onUserUpdate) {
   const saveProfileFields = useCallback(
     async (fields) => {
       const {
-        firstName,
-        lastName,
+        firstName: _firstName,
+        lastName: _lastName,
         fullName,
         username,
-        phone,
-        phoneNumber,
+        phone: _phone,
+        phoneNumber: _phoneNumber,
         dateOfBirth,
         gender,
         country,

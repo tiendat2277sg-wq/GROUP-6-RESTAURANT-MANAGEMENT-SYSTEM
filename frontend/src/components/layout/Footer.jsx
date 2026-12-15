@@ -94,7 +94,7 @@ function Footer() {
     ? sessionParts
     : ["10:00 — 15:00", "17:00 — 22:00"];
 
-  const isClosed = (dayName) => {
+  const _isClosed = (dayName) => {
     if (!settings.closed_days) return false;
     return settings.closed_days.toLowerCase().includes(dayName.toLowerCase());
   };

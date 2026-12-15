@@ -90,8 +90,16 @@ export const useStaffStore = create((set, get) => ({
     socket = io(socketUrl, {
       auth: done => done({token:getAuthToken()}),
       withCredentials: true,
-      transports: ["websocket"]
+      transports: ["websocket"],
+      reconnectionAttempts: 3,
     });
+
+    // Serverless hosting has no WebSocket: poll as a fallback so the staff UI still updates.
+    if (typeof window !== "undefined") {
+      window.setInterval(() => {
+        if (!socket?.connected && document.visibilityState === "visible") get().refreshAll(false);
+      }, 20000);
+    }
 
     socket.on('connect', () => {
       socket.emit('joinRoom', 'staff');

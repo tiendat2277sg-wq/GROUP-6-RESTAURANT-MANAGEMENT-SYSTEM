@@ -16,36 +16,6 @@ const ALLOWED_STATUSES = new Set([
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-async function loadMaxBookingDuration() {
-  try {
-    const [rows] = await pool.query(
-      `SELECT setting_value FROM dbo.RestaurantSettings WHERE setting_key = 'max_booking_duration'`
-    );
-    if (rows.length > 0) {
-      const val = Number(rows[0].setting_value);
-      if (Number.isFinite(val) && val > 0) return val;
-    }
-  } catch (err) {
-    console.error("[validateReservation] Failed to load max_booking_duration setting:", err.message);
-  }
-  return 4; // Fallback to 4 hours
-}
-
-async function loadTableHoldMin() {
-  try {
-    const [rows] = await pool.query(
-      `SELECT setting_value FROM dbo.RestaurantSettings WHERE setting_key = 'table_hold_min'`
-    );
-    if (rows.length > 0) {
-      const val = Number(rows[0].setting_value);
-      if (Number.isFinite(val) && val > 0) return val;
-    }
-  } catch (err) {
-    console.error("[validateReservation] Failed to load table_hold_min setting:", err.message);
-  }
-  return 15; // Fallback
-}
-
 function buildLocalDate(dateStr, timeStr) {
   if (!dateStr || !timeStr) return null;
   const [y, m, d] = String(dateStr).split("-").map(Number);
@@ -208,17 +178,8 @@ export const validateReservationCreate = async (req, res, next) => {
 
     // reservation_end_at is ERT for slot planning and alerts only.
     // Table release still requires payment success or staff confirmation.
-    const durationMinutes = Math.round((slotEnd - slotStart) / 60000);
     body.table_assignment_status = TABLE_ASSIGNMENT_STATUS.CONFIRMED;
 
-    if (durationMinutes < 60) {
-      return res.status(400).json({
-        success: false,
-        error: "VALIDATION_FAILED",
-        message: `Dining duration must be at least 1 hour (60 minutes).`
-      });
-    }
-    
     // Stage 3: Table Assignment & Capacity Checks
     const rawTableIds = body.table_ids || [];
     const tableIds = Array.isArray(rawTableIds)

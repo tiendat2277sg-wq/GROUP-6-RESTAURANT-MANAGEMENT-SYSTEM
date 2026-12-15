@@ -19,7 +19,7 @@ import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { NavLink, useLocation } from "react-router-dom";
 import PortalIcon from "./PortalIcon.jsx";
 
-function SidebarNavItem({ item, collapsed, onCloseMobile, isActive }) {
+function SidebarNavItem({ item, collapsed: _collapsed, onCloseMobile, isActive }) {
   const { translateLabel } = useLanguage();
   return (
     <NavLink

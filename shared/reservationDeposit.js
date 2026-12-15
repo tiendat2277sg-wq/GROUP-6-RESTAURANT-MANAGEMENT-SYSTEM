@@ -1,5 +1,6 @@
 export const BASE_TABLE_FEE = 20_000;
-export const DEPOSIT_HOLD_MINUTES = 15;
+export const DEPOSIT_HOLD_MINUTES = 15; // unpaid reservation: pay within 15 minutes
+export const TABLE_HOLD_MINUTES = 15; // booked table is held 15 minutes after the reservation time (fixed)
 export const MAX_ONLINE_RESERVATION_GUESTS = 10;
 
 export function calculateReservationDeposit(tableDeposit, foodSubtotal, foodDiscount = 0) {

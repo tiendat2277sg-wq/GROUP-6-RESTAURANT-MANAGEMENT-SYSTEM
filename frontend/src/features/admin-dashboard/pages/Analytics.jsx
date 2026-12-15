@@ -550,7 +550,7 @@ function AdminIncomingReportsTable() {
   const { translateLabel } = useLanguage();
   const [submissions, setSubmissions] = useState([]);
   const [unreviewedCount, setUnreviewedCount] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, _setLoading] = useState(false);
   const [notice, setNotice] = useState(null);
 
   const fetchSubmissions = useCallback(async () => {

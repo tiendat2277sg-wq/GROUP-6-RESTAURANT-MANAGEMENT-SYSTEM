@@ -190,11 +190,11 @@ function OrdersSummaryCategoryDetailsModal({ userId, dateFilter, category, onClo
     loadItems();
   }, [userId, activeCategory, dateFilter, isOpen]);
 
-  const totalAmount = useMemo(() => {
+  const _totalAmount = useMemo(() => {
     return items.reduce((sum, item) => sum + (item.subtotal || 0), 0);
   }, [items]);
 
-  const totalQty = useMemo(() => {
+  const _totalQty = useMemo(() => {
     return items.reduce((sum, item) => sum + (item.quantity || 0), 0);
   }, [items]);
 

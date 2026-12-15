@@ -1,6 +1,6 @@
 import { canHoldPromoCode, promoUnavailableMessage } from '../services/reservationPromoQuota.js';
 import { paymentQrUrl } from '../../../shared/bankTransfer.js';
-import { calculateReservationDeposit } from '../../../shared/reservationDeposit.js';
+import { calculateReservationDeposit, TABLE_HOLD_MINUTES } from '../../../shared/reservationDeposit.js';
 import { canAccessReservationPayment } from '../utils/reservationPaymentAccess.js';
 import { releaseUnpaidReservationVouchersSql } from '../services/reservationVoucherRelease.js';
 import { ensurePayosSchema,issueReservationPayosToken } from '../services/payos.js';
@@ -83,7 +83,7 @@ export const createPreSaveReservation = async (req, res) => {
         `SELECT setting_key, setting_value FROM dbo.RestaurantSettings WHERE setting_key IN (N'max_guests', N'closed_days', N'table_hold_min')`
       );
       const settingMap = Object.fromEntries(settingRows.recordset.map((r) => [r.setting_key, r.setting_value]));
-      tableBufferMinutes = Number(settingMap.table_hold_min) || 15;
+      tableBufferMinutes = TABLE_HOLD_MINUTES;
       const ruleError = checkBookingRules({
         slotStart: requestedSlotStart,
         slotEnd: requestedSlotEnd,

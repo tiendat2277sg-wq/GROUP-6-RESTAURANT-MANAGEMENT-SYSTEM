@@ -48,6 +48,7 @@ export function SocketProvider({ children, user = null, sessionId = null, tableT
     const instance = io(SOCKET_URL, {
       autoConnect: false,
       transports: ["websocket"],
+      reconnectionAttempts: 3,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       auth: done => done({token:getAuthToken(),tableToken}),

@@ -67,7 +67,7 @@ function StrengthMeter({ password }) {
   );
 }
 
-function FirstLoginResetForm({ email, token, onSuccess, onBack }) {
+function FirstLoginResetForm({ email: _email, token, onSuccess, onBack }) {
   const { translateLabel } = useLanguage();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");

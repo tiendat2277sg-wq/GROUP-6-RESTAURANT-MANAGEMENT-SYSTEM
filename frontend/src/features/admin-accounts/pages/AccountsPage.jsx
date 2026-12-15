@@ -36,7 +36,7 @@ export default function AccountsPage() {
   const { currentUser } = useAuth();
   const {
     accounts,
-    jobTitles,
+    jobTitles: _jobTitles,
     loading,
     error,
     activeTab,
@@ -83,7 +83,7 @@ export default function AccountsPage() {
     ];
   }, [accounts]);
 
-  const customerColumns = [
+  const _customerColumns = [
     {
       header: '#',
       render: (_, index) => (
@@ -158,7 +158,7 @@ export default function AccountsPage() {
   const totalPages = Math.ceil(totalCount / LIMIT);
   const pagedData = filteredData.slice((currentPage - 1) * LIMIT, currentPage * LIMIT);
 
-  const statusOptions = activeTab === 'staff' ? STAFF_STATUS_OPTIONS : CUSTOMER_STATUS_OPTIONS;
+  const _statusOptions = activeTab === 'staff' ? STAFF_STATUS_OPTIONS : CUSTOMER_STATUS_OPTIONS;
 
   return (
     <motion.div

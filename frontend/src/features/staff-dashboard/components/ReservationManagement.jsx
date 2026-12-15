@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { ReservationTableSkeleton, SkeletonPresence, listContainerVariants, listItemVariants } from "./StaffSkeleton.jsx";
 import { useLocation } from "react-router-dom";
-import { format, isSameDay } from "date-fns";
+import { addDays, endOfDay, format, isSameDay, startOfDay } from "date-fns";
 import DashboardDateRangePicker from "@/features/manager-dashboard/components/shared/DashboardDateRangePicker.jsx";
 import { Pagination } from "@/components/ui/Pagination.jsx";
 
@@ -96,7 +96,7 @@ const getSelectStyle = (status) => {
 };
 
 /* ── Date filter ── */
-function matchesSelectedDate(reservation, selectedDate) {
+function _matchesSelectedDate(reservation, selectedDate) {
   if (!selectedDate) return true;
   try {
     const iso = getReservationDateIso(reservation);
@@ -360,7 +360,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
   const { translateLabel } = useLanguage();
   const { socket } = useSocket();
   const userId = user?.userId ?? user?.user_id ?? user?.id;
-  const isManager = Number(user?.roleId ?? user?.role_id) === 4 || Number(user?.roleId ?? user?.role_id) === 5;
+  const _isManager = Number(user?.roleId ?? user?.role_id) === 4 || Number(user?.roleId ?? user?.role_id) === 5;
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
@@ -393,7 +393,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
     return () => clearTimeout(id);
   }, [search]);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [selectedDate, setSelectedDate] = useState(() => new Date());
+  const [_selectedDate, setSelectedDate] = useState(() => new Date());
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const [draftRange, setDraftRange] = useState(() => {
@@ -421,6 +421,17 @@ function ReservationManagement({ user, toast, refreshKey }) {
   const handlePresetSelect = useCallback((preset) => {
     const range = preset.range || { startDate: preset.startDate, endDate: preset.endDate, key: "selection" };
     setActivePresetId(preset.id);
+    setDraftRange(range);
+    setAppliedRange({ startDate: range.startDate, endDate: range.endDate });
+    setSelectedDate(range.startDate);
+    closePicker();
+  }, [closePicker]);
+
+  // Quick filter: today + the next N-1 days (1 / 3 / 5 / 7 days).
+  const handleQuickDays = useCallback((days) => {
+    const today = new Date();
+    const range = { startDate: startOfDay(today), endDate: endOfDay(addDays(today, days - 1)), key: "selection" };
+    setActivePresetId(`next${days}`);
     setDraftRange(range);
     setAppliedRange({ startDate: range.startDate, endDate: range.endDate });
     setSelectedDate(range.startDate);
@@ -905,7 +916,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
   }, [tableSelectDialog, userId, toast, loadReservations]);
 
 
-  const handleSendToKitchen = useCallback(async (reservationId) => {
+  const _handleSendToKitchen = useCallback(async (reservationId) => {
     try {
       const res = await sendReservationToKitchenQueue(reservationId, userId);
       toast(res.message || "Items sent to kitchen!", "success");
@@ -952,7 +963,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
       </Button>
     );
 
-    const editBtn = (
+    const _editBtn = (
       <Button
         size="sm"
         variant="gold"
@@ -1056,7 +1067,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
   function DrawerContent({ target }) {
   const { translateLabel } = useLanguage();
     if (!target) return null;
-    const statusKey = getReservationStatusKey(target);
+    const _statusKey = getReservationStatusKey(target);
     const checkedInAt = confirmedAtMap.get(target.reservation_id) || target.checked_in_at;
     const checkedOutAt = target.checked_out_at;
 
@@ -1140,8 +1151,8 @@ function ReservationManagement({ user, toast, refreshKey }) {
         {/* ── Pre-ordered Items ── */}
         {(() => {
           const preorders = Array.isArray(target.preorders) ? target.preorders : [];
-          const unsentItems = preorders.filter(p => p.cooking_status === 'Not Sent');
-          const hasSent = preorders.some(p => p.cooking_status !== 'Not Sent');
+          const _unsentItems = preorders.filter(p => p.cooking_status === 'Not Sent');
+          const _hasSent = preorders.some(p => p.cooking_status !== 'Not Sent');
 
           const statusColor = (s) => {
             if (s === 'Queued') return { bg: 'rgba(37,99,235,0.1)', color: '#1d4ed8' };
@@ -1180,7 +1191,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
               ) : (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {preorders.map((item, idx) => {
-                    const sc = statusColor(item.cooking_status);
+                    const _sc = statusColor(item.cooking_status);
                     return (
                       <div key={item.preorder_item_id ?? idx} style={{
                         display: 'flex', alignItems: 'center', gap: 6,
@@ -1329,8 +1340,27 @@ function ReservationManagement({ user, toast, refreshKey }) {
 
                 <div
                   className={`staff-reservations-toolbar__date${pickerOpen ? " is-open" : ""}`}
-                  style={{ marginLeft: "auto", position: "relative", display: "flex", alignItems: "center" }}
+                  style={{ marginLeft: "auto", position: "relative", display: "flex", alignItems: "center", gap: 6 }}
                 >
+                  {[1, 3, 5, 7].map((days) => {
+                    const active = activePresetId === `next${days}` || (days === 1 && activePresetId === "today");
+                    return (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => handleQuickDays(days)}
+                        aria-pressed={active}
+                        style={{
+                          padding: "6px 12px", borderRadius: 999, fontSize: 12.5, fontWeight: 700, cursor: "pointer",
+                          border: active ? "1px solid #059669" : "1px solid #d1d5db",
+                          background: active ? "#059669" : "#fff",
+                          color: active ? "#fff" : "#374151", whiteSpace: "nowrap",
+                        }}
+                      >
+                        {days} {translateLabel("days")}
+                      </button>
+                    );
+                  })}
                   <button
                     type="button"
                     className="staff-reservations-date-trigger sfx-picker__trigger"
@@ -1479,7 +1509,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
                   const sk = getReservationStatusKey(target);
                   const isConfirmedState = (sk === "await_check-in" || sk === "confirmed" || sk === "check-in") && !checkedInIds.has(target.reservation_id);
                   const isOccupiedState = sk === "occupied" || sk === "dining" || checkedInIds.has(target.reservation_id);
-                  const isFutureDate = new Date(target.reservation_start_at).setHours(0, 0, 0, 0) > new Date().setHours(0, 0, 0, 0);
+                  const _isFutureDate = new Date(target.reservation_start_at).setHours(0, 0, 0, 0) > new Date().setHours(0, 0, 0, 0);
 
                   return (
                     <div className="sfx-drawer__acts" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" }}>

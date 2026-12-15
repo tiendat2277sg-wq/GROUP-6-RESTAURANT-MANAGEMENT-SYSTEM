@@ -18,7 +18,7 @@ function ManagerPortalLayout({ onSignOut }) {
   const { role, user, search, setSearch, toasts, loadFailed } = useManagerPortal();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [_searchParams, setSearchParams] = useSearchParams();
 
   // Refresh state for Refresh Data button
   const [refreshing, setRefreshing] = useState(false);

@@ -955,6 +955,33 @@ export async function resetTable(req, res) {
       );
     }
 
+    // Refuse to release a table that still has an unpaid order with items, unless the
+    // caller explicitly confirms (force). Otherwise the order stays open and revenue is lost.
+    if (table.table_status === "Occupied" && req.body?.force !== true) {
+      const [unpaidRows] = await connection.query(
+        `SELECT TOP 1 o.order_id
+         FROM dbo.Orders o
+         WHERE o.table_id = ?
+           AND o.order_status NOT IN (N'Paid', N'Cancelled')
+           AND (o.qr_session_id IS NULL OR EXISTS (
+                 SELECT 1 FROM dbo.QROrderSessions qs
+                 WHERE qs.qr_session_id = o.qr_session_id
+                   AND qs.session_status IN (N'Active', N'Pending')))
+           AND EXISTS (SELECT 1 FROM dbo.OrderItems oi
+                       WHERE oi.order_id = o.order_id AND oi.item_status <> N'Cancelled');`,
+        [tableId]
+      );
+      if (unpaidRows[0]) {
+        await connection.rollback();
+        return res.status(409).json({
+          success: false,
+          code: "UNPAID_ORDER",
+          order_id: unpaidRows[0].order_id,
+          message: `Table still has an unpaid order #${unpaidRows[0].order_id}.`,
+        });
+      }
+    }
+
     const [activeQrSessions] = await connection.query(
       `SELECT qr_session_id
        FROM dbo.QROrderSessions

@@ -24,3 +24,20 @@ test('ignores writes and unrelated routes, and never blocks on sweep errors', as
   assert.equal(await run(mw, 'GET', '/reservations/x'), true);
   assert.equal(calls, 1);
 });
+
+test('runs extra jobs every extra interval and isolates failures', async () => {
+  const calls = [];
+  let t = 0;
+  const mw = createLazyMaintenance({
+    sweep: async () => {}, intervalMs: 1000, extraIntervalMs: 5000, now: () => t, enabled: () => true,
+    extraJobs: [['a', async () => { calls.push('a'); throw new Error('x'); }], ['b', async () => { calls.push('b'); }]],
+  });
+  await run(mw, 'GET', '/staff/tables');
+  assert.deepEqual(calls, ['a', 'b']);
+  t = 2000;
+  await run(mw, 'GET', '/staff/tables');
+  assert.deepEqual(calls, ['a', 'b']);
+  t = 6000;
+  await run(mw, 'GET', '/staff/tables');
+  assert.deepEqual(calls, ['a', 'b', 'a', 'b']);
+});

@@ -70,7 +70,7 @@ function PinGate({ onAuthenticated }) {
     if (pin.length < 8) setPin(p => p + digit);
   };
   const handleBackspace = () => setPin(p => p.slice(0, -1));
-  const handleClear = () => setPin("");
+  const _handleClear = () => setPin("");
 
   const handleActivate = async () => {
     if (!pin || pin.length < 4) {
@@ -219,7 +219,7 @@ function PinGate({ onAuthenticated }) {
 // ─────────────────────────────────────────────────────────────
 // Main KitchenDashboardPage
 // ─────────────────────────────────────────────────────────────
-export function KitchenDashboardPage({ currentUser }) {
+export function KitchenDashboardPage({ currentUser: _currentUser }) {
   const { translateLabel } = useLanguage();
   const [authenticated, setAuthenticated] = useState(() => !!sessionStorage.getItem(KDS_TOKEN_KEY));
   const [deviceName, setDeviceName] = useState("");
@@ -252,7 +252,7 @@ export function KitchenDashboardPage({ currentUser }) {
   useEffect(() => {
     if (!authenticated) return;
     fetchQueue();
-    const interval = setInterval(fetchQueue, 60000);
+    const interval = setInterval(fetchQueue, 15000);
     return () => clearInterval(interval);
   }, [authenticated, fetchQueue]);
 
@@ -261,6 +261,7 @@ export function KitchenDashboardPage({ currentUser }) {
     const socket = io(SOCKET_URL, {
       auth: done => done({deviceToken:sessionStorage.getItem(KDS_TOKEN_KEY)}),
       transports:["websocket"],
+      reconnectionAttempts: 3,
     });
     const revoke = () => {
       sessionStorage.removeItem(KDS_TOKEN_KEY);

@@ -39,7 +39,7 @@ function toLocalDateTimeInput(value) {
   return local.toISOString().slice(0, 16);
 }
 
-function getCurrentLocalDateTimeInput() {
+function _getCurrentLocalDateTimeInput() {
   return toLocalDateTimeInput(new Date());
 }
 
@@ -163,7 +163,7 @@ function formatDateOnly(iso) {
   });
 }
 
-function formatTimeOnly(iso) {
+function _formatTimeOnly(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
@@ -173,7 +173,7 @@ function formatTimeOnly(iso) {
   });
 }
 
-function formatFullDateTime(iso) {
+function _formatFullDateTime(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -1200,7 +1200,7 @@ function MyReservationsPage({
 
       {/* ── View Details modal (Apple-Style Liquid Glass Reservation Invoice) ── */}
       {viewDetailsTarget ? (() => {
-        const assignedText = getAssignedTablesText(viewDetailsTarget);
+        const _assignedText = getAssignedTablesText(viewDetailsTarget);
         const zoneName = getZoneName(viewDetailsTarget);
         const tableIdResolved = resolveTableId(viewDetailsTarget);
         const sessionInfo = getDiningSessionInfo(viewDetailsTarget.reservation_start_at);

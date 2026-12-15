@@ -43,7 +43,7 @@ const FILTER_TABS = [
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const fmt = (v) => v ?? "—";
 const fmtSalary = (v) => v != null ? `${Number(v).toLocaleString("vi-VN")}₫` : "—";
-const fmtRating = (v) => v != null ? `${Number(v).toFixed(1)} ★` : "—";
+const _fmtRating = (v) => v != null ? `${Number(v).toFixed(1)} ★` : "—";
 
 // ── Corporate domain helpers ──────────────────────────────────────────────────
 const CORPORATE_DOMAIN = "phurai.vn";
@@ -218,7 +218,7 @@ function StaffSection({ toast, hideHeader = false, externalSearch }) {
   };
 
   // ── Grant Access handlers ─────────────────────────────────────────────────
-  const openGrant = (emp) => {
+  const _openGrant = (emp) => {
     setGrantForm({ role_id: grantableRoles[0]?.id ?? 2 });
     setGrantModal(emp);
   };
@@ -238,7 +238,7 @@ function StaffSection({ toast, hideHeader = false, externalSearch }) {
   };
 
   // ── Revoke Access ─────────────────────────────────────────────────────────
-  const handleRevoke = async (emp) => {
+  const _handleRevoke = async (emp) => {
     if (!window.confirm(`Revoke system access for ${emp.full_name}? They will be logged out immediately.`)) return;
     setSaving(true);
     try {

@@ -200,18 +200,6 @@ export async function fetchStaffReservationDetail(reservationId, userId) {
   return res.data;
 }
 
-export async function extendReservationHold(reservationId, userId, addedMinutes = 30) {
-  const res = await staffPost(
-    `/staff/reservations/${reservationId}/extend-hold`,
-    userId,
-    { addedMinutes }
-  );
-  if (!res?.success) {
-    throw new Error(res?.message || "Failed to extend hold time");
-  }
-  return res.data;
-}
-
 export async function extendReservationErt(reservationId, userId, minutes) {
   const res = await staffPatch(
     `/staff/reservations/${reservationId}/extend-ert`,
@@ -315,8 +303,8 @@ export async function checkInStaffTable(tableId, userId) {
   return staffPost(`/staff/tables/${tableId}/check-in`, userId);
 }
 
-export async function resetStaffTable(tableId, userId) {
-  return staffPost(`/staff/tables/${tableId}/reset`, userId);
+export async function resetStaffTable(tableId, userId, { force = false } = {}) {
+  return staffPost(`/staff/tables/${tableId}/reset`, userId, force ? { force: true } : {});
 }
 
 export async function markStaffTableClean(tableId, userId) {

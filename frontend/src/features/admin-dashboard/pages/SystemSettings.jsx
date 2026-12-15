@@ -302,7 +302,7 @@ function AppleScheduleInput({ value, onChange, label, description, presets = [] 
 // ─── Main System Settings Page ────────────────────────────────────────────────
 export default function SystemSettings() {
   const { translateLabel } = useLanguage();
-  const [settings, setSettings] = useState([]);
+  const [_settings, setSettings] = useState([]);
   const [formData, setFormData] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -678,12 +678,12 @@ export default function SystemSettings() {
                 {/* Table Hold Min Stepper */}
                 <AppleNumberStepper
                   label={translateLabel("Table Hold Minutes")}
-                  value={getValue('table_hold_min', '15')}
-                  onChange={(val) => handleChange('table_hold_min', val)}
-                  min={5}
-                  max={60}
+                  value={15}
+                  onChange={() => {}}
+                  min={15}
+                  max={15}
                   suffix="min"
-                  description={translateLabel("Minutes a reserved table is held after scheduled arrival.")}
+                  description={translateLabel("Minutes a reserved table is held after scheduled arrival. Fixed at 15 minutes.")}
                 />
 
                 {/* Cancel Deadline H Stepper */}

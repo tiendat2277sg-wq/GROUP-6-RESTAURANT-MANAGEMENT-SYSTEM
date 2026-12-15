@@ -120,7 +120,7 @@ export function StaffPaymentPanel({
   promoCode,
   setPromoCode,
   busyKey,
-  shouldShake,
+  shouldShake: _shouldShake,
   manager,
   timeline,
   paymentConfirmed,      // { orderId, amount, confirmedAt } | null
@@ -131,7 +131,7 @@ export function StaffPaymentPanel({
   onApplyPromo,
   onCheckout,
   onVnpay,
-  onConfirmCash,
+  onConfirmCash: _onConfirmCash,
   onVoidBill,
   onPrint,
   onSplitItem,
@@ -141,7 +141,7 @@ export function StaffPaymentPanel({
   const { translateLabel } = useLanguage();
   if (!bill) return null;
 
-  const hasCashPending =
+  const _hasCashPending =
     bill?.order_status === "Pending Payment" || bill?.order_status === "Billed";
   const isPaid = bill?.order_status === "Paid" || !!paymentConfirmed;
   const hasItems = (bill.items || []).length > 0;
@@ -150,7 +150,7 @@ export function StaffPaymentPanel({
     : !bill.order_id
       ? translateLabel("No active order to split yet")
       : "";
-  const confirmingCash = busyKey === "confirm_cash";
+  const _confirmingCash = busyKey === "confirm_cash";
 
   const confirmedTimeStr = paymentConfirmed?.confirmedAt
     ? new Date(paymentConfirmed.confirmedAt).toLocaleTimeString("vi-VN", {

@@ -79,7 +79,7 @@ export default function TableBoard({
     });
   };
 
-  const selectedApiTable = useMemo(
+  const _selectedApiTable = useMemo(
     () => tables.find((t) => String(t.table_id) === String(selectedTableId)),
     [tables, selectedTableId]
   );

@@ -39,3 +39,14 @@ test("Omakase guests can add another Omakase set, drinks, and dessert at the cou
   assert.equal(violationFor({ name: "Sushi Platter", category: "Chef's Set Menu" }, true), "OMAKASE_AREA_RESTRICTED");
   assert.equal(violationFor(set, false), "OMAKASE_ONLY_AT_OMAKASE_AREA");
 });
+
+test("only the start time must be inside service hours; dining time is not limited", async () => {
+  const { checkBookingRules } = await import("../src/utils/bookingRules.js");
+  const day = new Date(); day.setDate(day.getDate() + 3);
+  const at = (h, m = 0) => { const d = new Date(day); d.setHours(h, m, 0, 0); return d; };
+  const ok = (start, end) => checkBookingRules({ slotStart: start, slotEnd: end, guestCount: 2, settings: {} });
+  assert.equal(ok(at(21, 30), at(23, 45)), null);   // runs past closing: allowed
+  assert.equal(ok(at(14, 30), at(16, 30)), null);   // runs into the break: allowed
+  assert.match(ok(at(22, 0), at(23, 0)), /must start inside/);
+  assert.match(ok(at(15, 30), at(17, 0)), /must start inside/);
+});

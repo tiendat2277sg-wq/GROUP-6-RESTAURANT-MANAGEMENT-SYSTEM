@@ -74,8 +74,8 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
   const pendingCategoryRef = useRef(null);
   const isTransitioningRef = useRef(false);
   const [apiDishes, setApiDishes] = useState([]);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isSendingOrder, setIsSendingOrder] = useState(false);
+  const [_isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [_isSendingOrder, setIsSendingOrder] = useState(false);
   const [isVisualSearchOpen, setIsVisualSearchOpen] = useState(false);
   const { socket } = useSocket();
 
@@ -103,7 +103,7 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
     };
   }, [socket, fetchMenu]);
 
-  const { items, addItem, setQuantity, isDrawerOpen, clearCart, totalQuantity, subtotal, openDrawer } = useMenuCart();
+  const { items, addItem, setQuantity, isDrawerOpen, clearCart, totalQuantity: _totalQuantity, subtotal: _subtotal, openDrawer: _openDrawer } = useMenuCart();
   const { toggleFavorite, isFavorite } = useMenuFavorites();
   // + button is available to every visitor: with a table QR session the cart
   // sends orders to the kitchen, otherwise it becomes a pre-order for a reservation.
@@ -117,7 +117,7 @@ function MenuPageContent({ isAuthenticated, currentUser }) {
     toggleFavorite(dish);
   }, [toggleFavorite]);
 
-  const handleSendToKitchen = async () => {
+  const _handleSendToKitchen = async () => {
     if (!tableSession?.session_id || items.length === 0) return;
     setIsSendingOrder(true);
     try {
