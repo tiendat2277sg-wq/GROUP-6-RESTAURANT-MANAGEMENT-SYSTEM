@@ -1168,7 +1168,7 @@ function ReservationManagement({ user, toast, refreshKey }) {
                       marginLeft: 6, fontSize: 11, fontWeight: 600,
                       background: 'rgba(139,97,20,0.1)', color: '#8B6114', padding: '2px 7px', borderRadius: 10
                     }}>
-                      {preorders.length} {translateLabel("item")}{preorders.length !== 1 ? 's' : ''}
+                      {preorders.length} {translateLabel(preorders.length !== 1 ? "dishes" : "item")}
                     </span>
                   )}
                 </p>

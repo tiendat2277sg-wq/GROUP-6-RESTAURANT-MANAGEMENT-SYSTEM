@@ -348,6 +348,8 @@ export const updatePromotion = async (req, res) => {
     await transaction.request()
       .input('promotion_id', sql.Int, promotionId)
       .input('promotion_name', sql.NVarChar(150), req.body.promotion_name || `Promo: ${promo_code}`)
+      .input('description', sql.NVarChar(1000), req.body.description ?? null)
+      .input('hasDescription', sql.Bit, req.body.description !== undefined ? 1 : 0)
       .input('discount_type', sql.NVarChar(20), normalizedDiscountType)
       .input('discount_value', sql.Decimal(12, 2), discount_value)
       .input('max_discount', sql.Decimal(12, 2), max_discount_amount || null)
@@ -360,6 +362,7 @@ export const updatePromotion = async (req, res) => {
       .query(`
         UPDATE dbo.Promotions SET 
           promotion_name = @promotion_name,
+          description = CASE WHEN @hasDescription = 1 THEN @description ELSE description END,
           discount_type = @discount_type,
           discount_value = @discount_value,
           max_discount = @max_discount,

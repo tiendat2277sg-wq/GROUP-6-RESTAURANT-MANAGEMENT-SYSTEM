@@ -14,9 +14,9 @@ export default function RequireRole({ allowedRoles }) {
     return null;
   }
 
-  // Not logged in -> kick out to home
+  // Not logged in -> open the sign-in form (App handles /login by opening the modal and going home)
   if (!isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/login" replace />;
   }
 
   const userRole = currentUser?.roleName || currentUser?.role_name;

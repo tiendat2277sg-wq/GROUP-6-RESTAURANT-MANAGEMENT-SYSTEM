@@ -232,7 +232,7 @@ function PreorderPanel({ reservation, userId, onSaved, value, onChange }) {
 
       <div className="rzv-preorder__footer">
         <div className="rzv-preorder__total">
-          <span>{selectedCount} {translateLabel("item")}{selectedCount === 1 ? "" : "s"}</span>
+          <span>{selectedCount} {translateLabel(selectedCount === 1 ? "item" : "dishes")}</span>
           <strong>{formatVND(total)}</strong>
         </div>
         {reservation && (
