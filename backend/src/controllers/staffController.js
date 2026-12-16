@@ -45,7 +45,7 @@ function formatTimePart(date) {
   // SQL DATETIME values represent the restaurant's local wall-clock time.
   // The SQL driver serializes them as UTC Dates, so local getters add the
   // browser/server offset and move evening reservations into the next day.
-  return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
 function mapTodayReservationRow(row, tablesByReservation, preordersByReservation = {}) {
