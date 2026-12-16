@@ -198,3 +198,15 @@ test('no overtime penalty, online rule is shared, omakase only needs a valid sta
   assert.doesNotMatch(adm, /u\.user_id = @callerUserId OR \(u\.last_login_at/);
   assert.match(read('../src/controllers/customerReservationController.js'), /startMin >= from && startMin < to/);
 });
+
+test('manager tables-filtered uses the same Reserved-only-for-today rule', () => {
+  assert.match(read('../src/controllers/managerController.js'), /has_today_reservation/);
+});
+
+test('admin header sign-out is wired and overrun notification actions work for stored items', () => {
+  assert.match(read('../../frontend/src/features/admin-dashboard/layout/AdminLayout.jsx'), /onSignOut=\{handleSignOut\}\n\s+extraAction/);
+  const bell = read('../../frontend/src/components/notifications/NotificationBell.jsx');
+  assert.match(bell, /getOverrunTableNumber/);
+  assert.match(bell, /navigate\("\/staff\/tables"\)/);
+  assert.match(bell, /Overrun Warning" && row\.is_read/);
+});
