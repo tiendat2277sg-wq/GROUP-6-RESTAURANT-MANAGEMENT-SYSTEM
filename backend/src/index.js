@@ -51,6 +51,8 @@ import { toErrorResponse } from "./utils/AppError.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
+import { mountReservationRealtimeBridge } from "./services/reservationRealtimeBridge.js";
+mountReservationRealtimeBridge(app);
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(securityHeaders());

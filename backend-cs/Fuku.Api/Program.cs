@@ -7,6 +7,14 @@ using Fuku.Api.Json;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<Db>();
+builder.Services.AddSingleton<ReservationRealtime>();
+if (builder.Configuration.GetValue<bool>("ReservationNativeDecision"))
+{
+    builder.Services.AddSingleton<RealtimeOutbox>();
+    builder.Services.AddHostedService<RealtimeOutboxWorker>();
+}
+builder.Services.AddHttpClient(nameof(ReservationRealtime), client => client.Timeout = TimeSpan.FromSeconds(2))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<SessionService>();
 
@@ -40,6 +48,21 @@ app.UseCors();
 
 app.MapGet("/healthz", () => Results.Ok(new { ok = true }));   // cho Render/Railway
 app.MapDiagnostics();
+app.MapStaffTables();
+app.MapTableQueries();
+app.MapNotifications();
+app.MapLoyaltyReads();
+app.MapManagerReviews();
+app.MapManagerPromotions();
+app.MapReservationReads();
+app.MapReservationWrites();
+if (app.Configuration.GetValue<bool>("ReservationNativeDecision"))
+{   // mac dinh TAT
+    app.MapReservationDecisions();
+    app.MapReservationRequestDecisions();
+}
+if (app.Configuration.GetValue<bool?>("ReservationNativePreSave") ?? ReservationRealtime.Configured(app.Configuration))
+    app.MapPost("/api/reservations/pre-save", ReservationWriteEndpoints.PreSave).RequireCors("native");
 app.MapMenu();          // Module 1: thuc don (chi doc)
 // === Cac module chuyen sang C# se them o day: app.MapAuth(); app.MapTables(); ... ===
 
