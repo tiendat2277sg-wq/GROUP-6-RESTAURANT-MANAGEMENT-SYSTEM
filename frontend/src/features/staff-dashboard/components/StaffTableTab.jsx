@@ -1229,15 +1229,20 @@ function StaffTableTab({
   const selectedTableIdForModal = useStaffStore((state) => state.selectedTableIdForModal);
   const closeTableModal = useStaffStore((state) => state.closeTableModal);
 
+  const selectedTableNumberForModal = useStaffStore((state) => state.selectedTableNumberForModal);
+
   useEffect(() => {
-    if (selectedTableIdForModal) {
-      const match = tables.find(t => t.table_id === Number(selectedTableIdForModal));
-      if (match) {
-        setSelectedTable(match);
-      }
-      closeTableModal();
+    if (!selectedTableIdForModal && !selectedTableNumberForModal) return;
+    // Chờ danh sách bàn tải xong rồi mới mở (tránh mất yêu cầu khi vừa chuyển trang).
+    if (!tables || tables.length === 0) return;
+    const match = selectedTableIdForModal
+      ? tables.find((t) => t.table_id === Number(selectedTableIdForModal))
+      : tables.find((t) => String(t.table_number).toLowerCase() === String(selectedTableNumberForModal).toLowerCase());
+    if (match) {
+      setSelectedTable(match);
     }
-  }, [selectedTableIdForModal, tables, closeTableModal]);
+    closeTableModal();
+  }, [selectedTableIdForModal, selectedTableNumberForModal, tables, closeTableModal]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockNow(new Date()), 30000);

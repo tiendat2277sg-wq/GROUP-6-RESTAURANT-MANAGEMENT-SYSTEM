@@ -1,5 +1,6 @@
 import { useLanguage } from '@/core/i18n/LanguageProvider.jsx';
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Skeleton } from "@/components/ui/Skeleton.jsx";
 import toast from "react-hot-toast";
@@ -61,6 +62,18 @@ function buildDetailLines(item, payload = {}) {
     lines.push(`Dish: ${payload.dish_name || payload.dishName}`);
   }
   return lines;
+}
+
+// Thông báo "bàn quá giờ" lưu trong DB không có tableId; lấy số bàn từ tiêu đề/nội dung.
+function getOverrunTableNumber(item = {}) {
+  const payload = item._payload || {};
+  const direct = payload.tableNumber || payload.table_number || payload.table_label;
+  if (direct) return String(direct);
+  const text = `${item.title || ""} ${item.message_body || ""}`;
+  const match =
+    text.match(/(?:Overrun|quá giờ)\s*:\s*([A-Za-z0-9-]+)/i) ||
+    text.match(/(?:Table|Bàn)\s+([A-Za-z0-9-]+)\s+(?:was|dự kiến)/i);
+  return match ? match[1] : null;
 }
 
 function readStoredQrNotifications() {
@@ -179,6 +192,8 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
   const isReducedMotion = useReducedMotion();
   const { socket } = useSocket();
   const openTableModal = useStaffStore((state) => state.openTableModal);
+  const openTableModalByNumber = useStaffStore((state) => state.openTableModalByNumber);
+  const navigate = useNavigate();
   const userId = Number(user?.userId ?? user?.id);
   const panelRef = useRef(null);
   const buttonRef = useRef(null);
@@ -618,7 +633,7 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
               ) : null}
 
               <AnimatePresence initial={false}>
-                {notifications.map((item) => {
+                {notifications.filter((row) => !(row.notification_type === "Overrun Warning" && row.is_read)).map((item) => {
                   const payload = item._payload || {};
                   const expanded = expandedId === item.notification_id;
 
@@ -813,10 +828,17 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
                           <button
                             type="button"
                             onClick={() => {
+                              const tableNumber = getOverrunTableNumber(item);
                               if (payload.tableId) {
                                 openTableModal(payload.tableId);
-                                setOpen(false);
+                              } else if (tableNumber) {
+                                openTableModalByNumber(tableNumber);
+                              } else {
+                                toast.error("Không xác định được bàn từ thông báo này.");
+                                return;
                               }
+                              setOpen(false);
+                              navigate("/staff/tables");
                             }}
                             style={{
                               flex: 1,
@@ -842,11 +864,14 @@ function NotificationBell({ user, listenForStaffEvents = false, className = "" }
                               } else {
                                 try {
                                   await markNotificationRead(userId, item.notification_id);
+                                  // Giữ dòng ở trạng thái đã đọc (ẩn khỏi danh sách) để lần tải lại không hiện lại.
                                   setNotifications((prev) =>
-                                    prev.filter((row) => row.notification_id !== item.notification_id)
+                                    prev.map((row) =>
+                                      row.notification_id === item.notification_id ? { ...row, is_read: true } : row
+                                    )
                                   );
                                 } catch (err) {
-                                  toast.error("Could not mark as handled");
+                                  toast.error(err?.message || "Could not mark as handled");
                                 }
                               }
                             }}

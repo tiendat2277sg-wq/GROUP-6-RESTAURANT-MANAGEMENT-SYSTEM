@@ -86,6 +86,7 @@ export default function AdminLayout({ currentUser, onSignOut }) {
           searchPlaceholder="Search accounts, roles, audit logs…"
           onToggleSidebar={() => setExpanded((e) => !e)}
           onMobileMenu={() => setMobileOpen(true)}
+          onSignOut={handleSignOut}
           extraAction={refreshBtn}
         />
 

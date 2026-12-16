@@ -37,6 +37,7 @@ export const useStaffStore = create((set, get) => ({
   refreshing: false,
   staffRole: '',
   selectedTableIdForModal: null,
+  selectedTableNumberForModal: null,
 
   // Actions
   setTables: (tables) => set((state) => ({
@@ -46,8 +47,9 @@ export const useStaffStore = create((set, get) => ({
     orderTables: typeof orderTables === 'function' ? asArray(orderTables(state.orderTables)) : asArray(orderTables),
   })),
   setStaffRole: (role) => set({ staffRole: role }),
-  openTableModal: (tableId) => set({ selectedTableIdForModal: tableId }),
-  closeTableModal: () => set({ selectedTableIdForModal: null }),
+  openTableModal: (tableId) => set({ selectedTableIdForModal: tableId, selectedTableNumberForModal: null }),
+  openTableModalByNumber: (tableNumber) => set({ selectedTableNumberForModal: String(tableNumber), selectedTableIdForModal: null }),
+  closeTableModal: () => set({ selectedTableIdForModal: null, selectedTableNumberForModal: null }),
 
   refetchTables: async (showIndicator = false) => {
     if (showIndicator) set({ refreshing: true });
